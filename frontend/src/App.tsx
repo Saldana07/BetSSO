@@ -20,6 +20,7 @@ import { MatchDetail, type MatchRef } from './components/MatchDetail'
 import { CandidatesTable, MatchList } from './components/MatchList'
 import { ModelVsMarket } from './components/ModelVsMarket'
 import { PickTicket } from './components/PickTicket'
+import { LikelyList } from './components/LikelyList'
 import { EmptyPicks } from './components/PicksExtras'
 import { ColombiaCard, NbaDataCard, NbaPropsValidationCard, NbaSeasonCard, NbaValidationCard } from './components/Sections'
 import { MobileTopBar, Sidebar, type SectionMeta } from './components/Sidebar'
@@ -372,6 +373,9 @@ function App() {
               )}
           </section>
 
+          {(scope === 'europa' || scope === 'colombia') && (
+            <LikelyList day={day} scope={scope} when={when} refreshKey={refreshKey} />
+          )}
           <MatchList matches={matches} scope={scope} when={when} size={cardSize} onOpen={openMatch} />
           <CandidatesTable candidates={otherCandidates} when={when} />
 

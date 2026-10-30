@@ -7,6 +7,7 @@ import type {
   MatchMarkets,
   ColombiaStatus,
   ComboDay,
+  LikelyResponse,
   MatchSummary,
   ModelVsMarket,
   NbaStatus,
@@ -149,4 +150,9 @@ export async function launchAction(action: ActionName, auto = false): Promise<{ 
 /** Combinada recomendada del día (modelo de forma, apartado aparte). */
 export function getCombo(day?: string): Promise<ComboDay> {
   return getJson<ComboDay>(withParams('/api/combos', { day, tz: LOCAL_TZ }))
+}
+
+/** Las más probables del día según las casas (no son de valor). */
+export function getLikely(day: string, scope: 'europa' | 'colombia'): Promise<LikelyResponse> {
+  return getJson<LikelyResponse>(withParams('/api/likely', { day, scope, tz: LOCAL_TZ }))
 }

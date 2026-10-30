@@ -477,3 +477,27 @@ export interface ComboDay {
   performance: ComboPerformance
   validation: { football: FootballFormValidation | null; nba: NbaFormValidation | null }
 }
+
+// --- Las más probables (probabilidad de las casas, sin valor) -------------------
+
+export interface LikelyBet {
+  match_id: number
+  home_team: string
+  away_team: string
+  league: string
+  kickoff_utc: string
+  market: string
+  selection: string
+  bookmaker: string
+  odds: number
+  probability: number
+  is_win?: boolean | null
+}
+
+export interface LikelyResponse {
+  day: string
+  min_probability: number
+  min_odds: number
+  bets: LikelyBet[]
+  record: { n: number; won: number; expected: number; roi: number } | null
+}
