@@ -11,7 +11,9 @@ from app.database import get_db
 from app.models import Match, Prediction
 from app.models import BacktestResult, League, MarketEvaluation, Odds
 from app.schemas import (
+    LikelyOption,
     ModelView,
+    likely_frontier,
     ColombiaStatus,
     DailyCandidateResponse,
     MarketRow,
@@ -465,6 +467,14 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             profit_loss=((odds_val - 1.0) if e.is_win else -1.0) if e.is_win is not None else None,
         )
 
+    def likely_options(m_id: int) -> list[LikelyOption]:
+        return likely_frontier([
+            LikelyOption(market=e.market, selection=e.selection, bookmaker=e.best_bookmaker, odds=float(e.best_odds),
+                         probability=float(e.market_fair_probability), is_win=e.is_win)
+            for e in evals_by_match.get(m_id, [])
+            if e.market_fair_probability is not None and settings.bookmaker_allowed(e.best_bookmaker)
+            and float(e.best_odds) >= 1.15])
+
     return [
         MatchSummary(
             match_id=m.id, home_team=m.home_team.name, away_team=m.away_team.name,
@@ -473,6 +483,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             status=m.status,
             final_score=f"{m.home_goals}-{m.away_goals}" if m.status == "FINISHED" and m.home_goals is not None else None,
             top_analysis=build_analysis(m.id),
+            likely=likely_options(m.id),
         )
         for m, n in rows
     ]

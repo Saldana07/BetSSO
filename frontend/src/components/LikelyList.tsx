@@ -72,7 +72,9 @@ export function LikelyList({ day, scope, when, refreshKey }: {
                 <span className="text-base font-bold text-fg">
                   {formatSelection(b.market, b.selection, { home: b.home_team, away: b.away_team })}
                 </span>
-                <span className="text-xs text-muted">{formatMarket(b.market)}</span>
+                <span className="text-xs text-muted">
+                  {formatMarket(b.market)} · rentable desde <span className="font-mono text-fg-2">{(1 / b.probability).toFixed(2)}</span>
+                </span>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-0.5">
                 <span className="font-mono text-lg font-bold text-fg">{b.odds.toFixed(2)}</span>

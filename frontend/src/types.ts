@@ -145,6 +145,8 @@ export interface MatchSummary {
   top_analysis?: MatchAnalysisSummary | null
   mercadoFavorable?: MatchAnalysisSummary | null
   mercado_favorable?: MatchAnalysisSummary | null
+  /** Líneas más probables según las casas (cada una paga más que la anterior). */
+  likely?: LikelyOption[]
 }
 
 export type Validation = 'VALIDADO' | 'SIN_VALIDAR' | 'SIN_VENTAJA'
@@ -513,4 +515,14 @@ export interface LikelyResponse {
   min_odds: number
   bets: LikelyBet[]
   record: { n: number; won: number; expected: number; roi: number } | null
+}
+
+export interface LikelyOption {
+  market: string
+  selection: string
+  bookmaker?: string | null
+  odds: number
+  probability: number
+  player?: string | null
+  is_win?: boolean | null
 }

@@ -128,6 +128,10 @@ class MatchSummary(BaseModel):
     status: str = "SCHEDULED"
     final_score: str | None = None
     top_analysis: MatchAnalysisSummary | None = None
+    # Para "recomendar por probabilidad": las líneas más probables según las
+    # casas (sin margen), cada una con más cuota que la anterior. Con una cuota
+    # mínima, la recomendada es la primera que la alcanza.
+    likely: list["LikelyOption"] = []
     mercadoFavorable: MatchAnalysisSummary | None = None
     mercado_favorable: MatchAnalysisSummary | None = None
 
@@ -140,6 +144,28 @@ class MatchSummary(BaseModel):
             self.mercado_favorable = fav
         return self
 
+
+
+class LikelyOption(BaseModel):
+    market: str
+    selection: str
+    bookmaker: str | None
+    odds: float
+    probability: float
+    player: str | None = None
+    is_win: bool | None = None
+
+
+def likely_frontier(options: list["LikelyOption"]) -> list["LikelyOption"]:
+    """De la más probable hacia abajo, solo las que pagan más que todas las
+    anteriores: para cualquier cuota mínima, la más probable que la alcanza."""
+    out, best_odds = [], 0.0
+    useful = [o for o in options if o.odds <= 2.20 and o.probability >= 0.45]
+    for o in sorted(useful, key=lambda o: (-o.probability, -o.odds)):
+        if o.odds > best_odds:
+            out.append(o)
+            best_odds = o.odds
+    return out
 
 
 class ModelView(BaseModel):
@@ -331,3 +357,4 @@ class ComboDayResponse(BaseModel):
     validation: dict                # data/form/*_validation.json (prueba con el historial)
 
 MatchAnalysisSummary.model_rebuild()
+MatchSummary.model_rebuild()

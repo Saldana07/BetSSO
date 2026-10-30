@@ -18,7 +18,7 @@ from app.core.config import Settings, get_settings
 from app.database import get_db
 from app.models import NbaEvaluation, NbaGame, NbaOdds, NbaPlayerGame, NbaPrediction
 from app.schemas import (
-    DailyCandidateResponse, MarketRow, MatchAnalysisSummary, ModelView, MatchMarketsResponse, MatchSummary, ModelVsMarketFamily,
+    DailyCandidateResponse, LikelyOption, MarketRow, MatchAnalysisSummary, ModelView, likely_frontier, MatchMarketsResponse, MatchSummary, ModelVsMarketFamily,
     ModelVsMarketResponse, NbaStatus, PerformanceResponse, PickOfTheDayResponse,
 )
 from ml.nba.dataset import MODEL_SEASON_TYPES
@@ -208,8 +208,21 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                 by_game_key[e.game_id] = e_key
                 top_eval_by_game[e.game_id] = e
 
+    # Todas las evaluaciones del día para "recomendar por probabilidad".
+    all_evals = db.execute(select(NbaEvaluation).where(NbaEvaluation.game_id.in_(ids),
+                                                       NbaEvaluation.model_version == version)).scalars().all() if ids else []
+    likely_by_game: dict[str, list] = {}
+    for e in all_evals:
+        if (e.market_fair_probability is not None and settings.bookmaker_allowed(e.best_bookmaker)
+                and float(e.best_odds) >= 1.15):
+            likely_by_game.setdefault(e.game_id, []).append(e)
+    likely_by_game = {gid: likely_frontier([
+        LikelyOption(market=e.market, selection=e.selection, bookmaker=e.best_bookmaker, odds=float(e.best_odds),
+                     probability=float(e.market_fair_probability), is_win=e.is_win) for e in es])
+        for gid, es in likely_by_game.items()}
     all_markets = ([p.market for p in top_pred_by_game.values()] + [e.market for e in top_eval_by_game.values()]
-                   + [e.market for e in model_top.values()])
+                   + [e.market for e in model_top.values()]
+                   + [o.market for opts in likely_by_game.values() for o in opts])
     player_map = _names(db, all_markets)
 
     def build_analysis(gid: str) -> MatchAnalysisSummary | None:
@@ -272,7 +285,10 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                          league=LEAGUE_LABEL.get(g.season_type, "NBA"), kickoff_utc=g.tipoff_utc,
                          n_markets=n_markets.get(g.id, 0), has_pick=g.id in picked, status=g.status,
                          final_score=_score(g),
-                         top_analysis=build_analysis(g.id))
+                         top_analysis=build_analysis(g.id),
+                         likely=[o.model_copy(update={"player": player_map.get(pp[0])})
+                                 if kind == "player" and (pp := parse_props_market(o.market)) else o
+                                 for o in likely_by_game.get(g.id, [])])
             for g in games]
 
 
