@@ -18,7 +18,7 @@ from app.core.config import Settings, get_settings
 from app.database import get_db
 from app.models import NbaEvaluation, NbaGame, NbaOdds, NbaPlayerGame, NbaPrediction
 from app.schemas import (
-    DailyCandidateResponse, MarketRow, MatchAnalysisSummary, MatchMarketsResponse, MatchSummary, ModelVsMarketFamily,
+    DailyCandidateResponse, MarketRow, MatchAnalysisSummary, ModelView, MatchMarketsResponse, MatchSummary, ModelVsMarketFamily,
     ModelVsMarketResponse, NbaStatus, PerformanceResponse, PickOfTheDayResponse,
 )
 from ml.nba.dataset import MODEL_SEASON_TYPES
@@ -182,6 +182,7 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
 
     missing_ids = [gid for gid in ids if gid not in top_pred_by_game]
     top_eval_by_game: dict[str, NbaEvaluation] = {}
+    model_top: dict[str, NbaEvaluation] = {}     # lo que prefiere el modelo solo, para revisar
     if missing_ids:
         evals = db.execute(
             select(NbaEvaluation)
@@ -193,6 +194,10 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
         # tarjetas que el sistema no recomendaría.
         by_game_key: dict[str, tuple] = {}
         for e in evals:
+            if (settings.bookmaker_allowed(e.best_bookmaker) and settings.odds_min <= float(e.best_odds) <= settings.odds_max
+                    and (e.game_id not in model_top or float(e.model_probability) * float(e.best_odds)
+                         > float(model_top[e.game_id].model_probability) * float(model_top[e.game_id].best_odds))):
+                model_top[e.game_id] = e
             rule = _rule(e)
             if rule is None or not settings.bookmaker_allowed(e.best_bookmaker):
                 continue
@@ -203,7 +208,8 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                 by_game_key[e.game_id] = e_key
                 top_eval_by_game[e.game_id] = e
 
-    all_markets = [p.market for p in top_pred_by_game.values()] + [e.market for e in top_eval_by_game.values()]
+    all_markets = ([p.market for p in top_pred_by_game.values()] + [e.market for e in top_eval_by_game.values()]
+                   + [e.market for e in model_top.values()])
     player_map = _names(db, all_markets)
 
     def build_analysis(gid: str) -> MatchAnalysisSummary | None:
@@ -234,7 +240,15 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
             p_name = player_map.get(prop[0]) if prop else None
             odds_val = float(e.best_odds)
             fair, ev = _rule(e)
+            mt = model_top.get(gid)
+            mprop = parse_props_market(mt.market) if mt is not None and kind == "player" else None
+            model_view = ModelView(
+                market=mt.market, selection=mt.selection, bookmaker=mt.best_bookmaker, odds=float(mt.best_odds),
+                probability=float(mt.model_probability),
+                expected_value=float(mt.model_probability) * float(mt.best_odds) - 1,
+                player=player_map.get(mprop[0]) if mprop else None) if mt is not None else None
             return MatchAnalysisSummary(
+                model_view=model_view,
                 market=e.market,
                 selection=e.selection,
                 bookmaker=e.best_bookmaker,
@@ -297,6 +311,7 @@ def game_markets(match_id: int, kind: Kind = _KIND, db: Session = Depends(get_db
             ev_suspicious=ev > settings.max_plausible_ev,
             is_pick=is_pick,
             player=names.get(p[0]) if (p := parse_props_market(e.market)) and kind == "player" else None,
+            model_only_probability=float(e.model_probability),
         ))
     rows.sort(key=lambda r: (not r.is_pick, not (r.in_odds_range and settings.min_pick_ev <= r.expected_value <= settings.max_plausible_ev), not r.in_odds_range, -r.expected_value))
     history = lambda team_id: db.execute(select(func.count(NbaGame.id)).where(  # noqa: E731

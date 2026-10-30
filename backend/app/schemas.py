@@ -108,6 +108,9 @@ class MatchAnalysisSummary(BaseModel):
     # sin ventaja suficiente"); `reason` dice por qué.
     eligible: bool = True
     reason: str | None = None
+    # Lo que prefiere el modelo SOLO (sin validar, para revisar a mano): en lo
+    # jugado, apostar todo su "+EV" perdió (fútbol −1.4 %, NBA −8 % al 30/10).
+    model_view: "ModelView | None" = None
 
 
 class MatchSummary(BaseModel):
@@ -139,6 +142,16 @@ class MatchSummary(BaseModel):
 
 
 
+class ModelView(BaseModel):
+    market: str
+    selection: str
+    bookmaker: str | None
+    odds: float
+    probability: float
+    expected_value: float
+    player: str | None = None
+
+
 class MarketRow(BaseModel):
     """Un mercado/selección de un partido con la cuota real y la evaluación del modelo."""
 
@@ -157,6 +170,7 @@ class MarketRow(BaseModel):
     ev_suspicious: bool    # EV por encima del techo plausible: casi siempre error del modelo
     is_pick: bool          # pasó el filtro estricto de picks del día
     player: str | None = None   # líneas de jugadores de la NBA
+    model_only_probability: float | None = None   # NBA: la del modelo solo (la tabla usa el precio justo)
 
 
 class MatchMarketsResponse(BaseModel):
@@ -315,3 +329,5 @@ class ComboDayResponse(BaseModel):
     combo: ComboOut | None
     performance: ComboPerformance
     validation: dict                # data/form/*_validation.json (prueba con el historial)
+
+MatchAnalysisSummary.model_rebuild()

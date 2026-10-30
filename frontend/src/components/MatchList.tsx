@@ -496,12 +496,28 @@ export function MatchList({
                     )}
 
                     {notEligible ? (
-                      ana.reason && (
-                        <p className="m-0 flex items-start gap-2 text-xs leading-relaxed text-muted">
-                          <Icon name="alert" size={14} className="mt-px shrink-0 text-faint" />
-                          <span>{ana.reason}.</span>
-                        </p>
-                      )
+                      <>
+                        {ana.reason && (
+                          <p className="m-0 flex items-start gap-2 text-xs leading-relaxed text-muted">
+                            <Icon name="alert" size={14} className="mt-px shrink-0 text-faint" />
+                            <span>{ana.reason}.</span>
+                          </p>
+                        )}
+                        {ana.model_view && (
+                          <div className="flex flex-col gap-0.5 rounded-lg border border-dashed border-ink-500 px-3 py-2 text-xs text-muted">
+                            <span className="font-semibold tracking-wide uppercase">Según el modelo solo · sin validar</span>
+                            <span className="text-sm text-fg-2">
+                              {ana.model_view.player && `${ana.model_view.player} · `}
+                              {formatSelection(ana.model_view.market, ana.model_view.selection, teams)}
+                              <span className="font-mono">
+                                {' '}· {ana.model_view.odds.toFixed(2)}
+                                {ana.model_view.bookmaker ? ` ${ana.model_view.bookmaker}` : ''} · modelo {pct(ana.model_view.probability)} ·{' '}
+                                {signedPct(ana.model_view.expected_value)}
+                              </span>
+                            </span>
+                          </div>
+                        )}
+                      </>
                     ) : (
                       <span className={`self-start rounded-lg border px-2.5 py-1 text-xs font-semibold ${validation.className}`}>
                         {validation.label}

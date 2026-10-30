@@ -116,6 +116,18 @@ export interface MatchAnalysisSummary {
   /** false: no pasa los filtros de pick (mejor del mercado, sin ventaja suficiente). */
   eligible?: boolean
   reason?: string | null
+  /** Lo que prefiere el modelo solo (sin validar): para revisar a mano. */
+  model_view?: ModelView | null
+}
+
+export interface ModelView {
+  market: string
+  selection: string
+  bookmaker?: string | null
+  odds: number
+  probability: number
+  expected_value: number
+  player?: string | null
 }
 
 export interface MatchSummary {
@@ -153,6 +165,7 @@ export interface MarketRow {
   is_pick: boolean
   /** Líneas de jugadores de la NBA. */
   player?: string | null
+  model_only_probability?: number | null
 }
 
 export interface MatchMarkets extends Omit<MatchSummary, 'n_markets' | 'has_pick'> {

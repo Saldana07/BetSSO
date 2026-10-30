@@ -134,6 +134,7 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
               <th className="pb-2 font-medium">Mercado</th>
               <th className="pb-2 pl-3 text-right font-medium">Cuota</th>
               <th className="pb-2 pl-3 text-right font-medium">{probLabel}</th>
+              {nba && <th className="pb-2 pl-3 text-right font-medium" title="Opinión del modelo solo, sin validar">Modelo</th>}
               <th className="pb-2 pl-3 text-right font-medium">Exige la cuota</th>
               <th className="pb-2 pl-3 text-right font-medium">EV</th>
               <th className="pb-2 pl-3 font-medium">Validación</th>
@@ -157,6 +158,11 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
                   <span className="text-xs text-faint">{r.bookmaker}</span>
                 </td>
                 <td className="py-2.5 pl-3 text-right font-mono text-fg-2">{pct(r.model_probability)}</td>
+                {nba && (
+                  <td className="py-2.5 pl-3 text-right font-mono text-faint">
+                    {r.model_only_probability != null ? pct(r.model_only_probability) : '—'}
+                  </td>
+                )}
                 <td className="py-2.5 pl-3 text-right font-mono text-fg-2">{pct(r.implied_probability)}</td>
                 <td className="py-2.5 pl-3 text-right">
                   <EvCell row={r} />
@@ -181,7 +187,7 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
           <strong className="text-muted">Cómo leer esto.</strong> Solo salen líneas que puedes apostar en tus casas. "Precio justo" es la
           probabilidad que le dan las casas sin su margen; "Exige la cuota", la que necesitas para no perder. El EV es cuánto paga tu casa
           por encima de lo justo: esa es la ventaja que usan los picks de la NBA (la opinión del modelo no entra, porque medida contra los
-          cierres reales se equivoca más que las casas).
+          cierres reales se equivoca más que las casas). La columna "Modelo" es su opinión, para que la revises: no está validada.
         </p>
       ) : (
       <p className="m-0 text-xs leading-relaxed text-faint">

@@ -11,6 +11,7 @@ from app.database import get_db
 from app.models import Match, Prediction
 from app.models import BacktestResult, League, MarketEvaluation, Odds
 from app.schemas import (
+    ModelView,
     ColombiaStatus,
     DailyCandidateResponse,
     MarketRow,
@@ -437,7 +438,16 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             return None
         usable, ev_rule, p_rule, reason, e = max(options, key=lambda o: (o[0], o[1]))
         odds_val = float(e.best_odds)
+        # La línea que prefiere el modelo solo (en tus casas y en rango), para revisar.
+        mine = [x for x in evals_by_match.get(m_id, []) if settings.bookmaker_allowed(x.best_bookmaker)
+                and settings.odds_min <= float(x.best_odds) <= settings.odds_max]
+        top = max(mine, key=lambda x: float(x.model_probability) * float(x.best_odds), default=None)
+        model_view = ModelView(
+            market=top.market, selection=top.selection, bookmaker=top.best_bookmaker, odds=float(top.best_odds),
+            probability=float(top.model_probability),
+            expected_value=float(top.model_probability) * float(top.best_odds) - 1) if top is not None else None
         return MatchAnalysisSummary(
+            model_view=model_view,
             market=e.market,
             selection=e.selection,
             bookmaker=e.best_bookmaker,
