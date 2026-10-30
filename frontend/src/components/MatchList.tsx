@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ReactNode } from 'react'
 import { isNba } from '../format'
 import type { CardSize, DailyCandidate, LikelyOption, MatchAnalysisSummary, MatchSummary, Scope, Validation } from '../types'
 import { ConfidenceBadge } from './ConfidenceBadge'
@@ -27,28 +27,6 @@ const VALIDATION: Record<Validation, { label: string; className: string }> = {
 
 type FilterOption = 'all' | 'value' | 'recommended' | 'settled'
 type ViewMode = 'cards' | 'table'
-
-// "Recomendar por probabilidad": la línea más probable (según las casas, sin
-// su margen) con la cuota mínima elegida; recomendada si llega a PROB_MIN.
-type RankBy = 'ventaja' | 'probabilidad'
-const ODDS_STEPS = [1.2, 1.3, 1.4, 1.5, 1.6]
-const PROB_MIN = 0.55
-
-function readPref(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
-}
-
-function savePref(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    // Sin almacenamiento: vale solo para esta visita.
-  }
-}
 
 /** Ventaja real: positiva y además pasa los filtros de pick. La "mejor opción"
  *  de un partido sin ventaja suficiente trae eligible=false y su motivo. */
@@ -142,31 +120,28 @@ function MiniMeter({ model, implied, nba, muted }: { model: number; implied: num
   )
 }
 
-/** Tarjeta en modo probabilidad: la línea más probable desde la cuota elegida. */
-function ProbableBox({ o, minOdds, teams, nba, boxClass }: {
-  o: LikelyOption | null
-  minOdds: number
+// Las tarjetas que no son pick muestran la línea con más probabilidad de darse
+// (según las casas, sin su margen) que pague al menos esta cuota.
+const LINE_MIN_ODDS = 1.3
+
+/** Línea más probable del partido, para revisar: su probabilidad y desde qué
+ *  cuota sería rentable (1 ÷ probabilidad). */
+function ProbableBox({ o, teams, nba, boxClass, children }: {
+  o: LikelyOption
   teams: { home: string; away: string }
   nba: boolean
   boxClass: string
+  children?: ReactNode
 }) {
-  if (!o) {
-    return (
-      <div className="rounded-xl border border-dashed border-ink-500 bg-ink-900/60 p-3 text-sm text-muted">
-        Ninguna línea en tus casas con cuota desde {minOdds.toFixed(2)} y 45 % o más de probabilidad.
-      </div>
-    )
-  }
-  const ev = o.probability * o.odds - 1
-  const probable = o.probability >= PROB_MIN
+  const breakEven = 1 / o.probability
   const accent = nba ? 'text-sky' : 'text-lime'
   return (
     <div className={`flex flex-col border border-ink-600 bg-ink-900/70 ${boxClass}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className={`flex items-center gap-2 text-xs font-bold tracking-[0.14em] uppercase ${probable ? accent : 'text-muted'}`}>
-            <span aria-hidden="true" className={`size-1.5 rotate-45 ${probable ? (nba ? 'bg-sky' : 'bg-lime') : 'bg-muted'}`} />
-            Más probable desde {minOdds.toFixed(2)}
+          <span className="flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-gold uppercase">
+            <span aria-hidden="true" className="size-1.5 rotate-45 bg-gold" />
+            {o.player ? 'Línea de jugador más probable' : 'Línea más probable'}
           </span>
           {o.player && <span className="text-sm font-semibold text-fg-2">{o.player}</span>}
           <p className="m-0 text-lg leading-tight font-extrabold tracking-tight text-fg">{formatSelection(o.market, o.selection, teams)}</p>
@@ -181,19 +156,13 @@ function ProbableBox({ o, minOdds, teams, nba, boxClass }: {
       <div className="flex flex-col gap-2 border-t border-ink-700 pt-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="text-xs text-muted">
-            Probabilidad{' '}
-            <span className={`font-mono text-base font-bold ${probable ? `${accent} neon-text` : 'text-fg-2'}`}>{pct(o.probability)}</span>
+            Probabilidad de que se dé <span className={`font-mono text-base font-bold ${accent}`}>{pct(o.probability)}</span>
           </span>
           <span className="font-mono text-xs text-muted">
-            rentable desde <span className="font-semibold text-fg">{(1 / o.probability).toFixed(2)}</span>
+            rentable desde <span className="font-semibold text-fg">{breakEven.toFixed(2)}</span>
           </span>
         </div>
-        <span className={`text-xs ${ev >= 0 ? accent : 'text-muted'}`}>
-          {ev >= 0
-            ? `Esta cuota ya es rentable (${signedPct(ev)}).`
-            : `Esta cuota paga menos de lo justo (${signedPct(ev)}): sería rentable desde ${(1 / o.probability).toFixed(2)}.`}
-        </span>
-        <MiniMeter model={o.probability} implied={1 / o.odds} nba={nba} muted={!probable} />
+        <MiniMeter model={o.probability} implied={1 / o.odds} nba={nba} muted={false} />
       </div>
       {o.is_win != null && (
         <span className={`flex items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-bold ${
@@ -203,6 +172,7 @@ function ProbableBox({ o, minOdds, teams, nba, boxClass }: {
           {o.is_win ? 'Se dio' : 'No se dio'}
         </span>
       )}
+      {children}
     </div>
   )
 }
@@ -255,22 +225,6 @@ export function MatchList({
   const [filter, setFilter] = useState<FilterOption>('value')
   const [viewMode, setViewMode] = useState<ViewMode>('cards')
   const [search, setSearch] = useState('')
-  const [rankBy, setRankByState] = useState<RankBy>(() => (readPref('recomendarPor') === 'ventaja' ? 'ventaja' : 'probabilidad'))
-  const [minOdds, setMinOddsState] = useState<number>(() => {
-    const v = Number(readPref('cuotaDesde'))
-    return ODDS_STEPS.includes(v) ? v : 1.3
-  })
-  const setRankBy = (v: RankBy) => {
-    setRankByState(v)
-    savePref('recomendarPor', v)
-  }
-  const setMinOdds = (v: number) => {
-    setMinOddsState(v)
-    savePref('cuotaDesde', String(v))
-  }
-  const byProb = rankBy === 'probabilidad'
-  const probableOf = (m: MatchSummary) => m.likely?.find((o) => o.odds >= minOdds) ?? null
-  const isProbable = (m: MatchSummary) => (probableOf(m)?.probability ?? 0) >= PROB_MIN
 
   const getFavorable = (m: MatchSummary) => m.mercadoFavorable ?? m.top_analysis ?? m.mercado_favorable
 
@@ -283,18 +237,14 @@ export function MatchList({
     let totalOdds = 0
     let maxEv = 0
 
-    let maxProb = 0
-
     matches.forEach((m) => {
       const fav = getFavorable(m)
-      const prob = probableOf(m)
-      if (byProb ? isProbable(m) : fav && hasEdge(fav)) {
+      if (fav && hasEdge(fav)) {
         valueMatches++
-        totalOdds += (byProb ? prob?.odds : fav?.odds) || 0
-        if (fav && fav.expected_value > maxEv) maxEv = fav.expected_value
-        if (prob && prob.probability > maxProb) maxProb = prob.probability
+        totalOdds += fav.odds || 0
+        if (fav.expected_value > maxEv) maxEv = fav.expected_value
       }
-      if (m.has_pick || fav?.is_recommended || (byProb && isProbable(m))) {
+      if (m.has_pick || fav?.is_recommended) {
         recommendedMatches++
       }
     })
@@ -303,11 +253,10 @@ export function MatchList({
       total: matches.length,
       value: valueMatches,
       recommended: recommendedMatches,
-      avgOdds: valueMatches > 0 ? (totalOdds / valueMatches).toFixed(2) : '—',
-      maxEv: byProb ? pct(maxProb) : `+${(maxEv * 100).toFixed(1)}%`,
+      avgOdds: valueMatches > 0 ? (totalOdds / valueMatches).toFixed(2) : '1.85',
+      maxEv: (maxEv * 100).toFixed(1),
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matches, byProb, minOdds])
+  }, [matches])
 
   // Filtrado y ordenamiento de partidos
   const filteredMatches = useMemo(() => {
@@ -324,10 +273,10 @@ export function MatchList({
       const fav = getFavorable(m)
 
       if (filter === 'recommended') {
-        return Boolean(m.has_pick || fav?.is_recommended || (byProb && isProbable(m)))
+        return Boolean(m.has_pick || fav?.is_recommended)
       }
       if (filter === 'value') {
-        return byProb ? isProbable(m) : hasEdge(fav)
+        return hasEdge(fav)
       }
       if (filter === 'settled') {
         return Boolean(fav?.is_settled || m.status === 'FINISHED')
@@ -341,12 +290,6 @@ export function MatchList({
       const recA = Boolean(a.has_pick || favA?.is_recommended)
       const recB = Boolean(b.has_pick || favB?.is_recommended)
       if (recA !== recB) return recA ? -1 : 1
-      if (byProb) {
-        const pA = probableOf(a)?.probability ?? -1
-        const pB = probableOf(b)?.probability ?? -1
-        if (Math.abs(pA - pB) > 0.0005) return pB - pA
-        return new Date(a.kickoff_utc).getTime() - new Date(b.kickoff_utc).getTime()
-      }
       const edgeA = hasEdge(favA)
       if (edgeA !== hasEdge(favB)) return edgeA ? -1 : 1
       const evA = favA?.expected_value ?? -1
@@ -354,8 +297,7 @@ export function MatchList({
       if (Math.abs(evA - evB) > 0.001) return evB - evA
       return new Date(a.kickoff_utc).getTime() - new Date(b.kickoff_utc).getTime()
     })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matches, filter, search, byProb, minOdds])
+  }, [matches, filter, search])
 
   // Si no hay partidos con valor pero sí partidos en total, cae al filtro general
   const activeCount = filteredMatches.length
@@ -366,9 +308,9 @@ export function MatchList({
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[
           { label: 'Analizados', value: String(stats.total), tone: 'text-fg' },
-          { label: byProb ? `Probables (${pct(PROB_MIN)}+)` : 'Con ventaja (+EV)', value: String(stats.value), tone: 'text-lime' },
+          { label: 'Con ventaja (+EV)', value: String(stats.value), tone: 'text-lime' },
           { label: 'Cuota promedio', value: stats.avgOdds, tone: 'text-fg' },
-          { label: byProb ? 'Mayor probabilidad' : 'Mayor ventaja', value: stats.maxEv, tone: 'text-lime neon-text' },
+          { label: 'Mayor ventaja', value: `+${stats.maxEv}%`, tone: 'text-lime neon-text' },
         ].map((k) => (
           <div key={k.label} className={`cyber-card flex flex-col gap-1 ${sz.kpi}`}>
             <span className="text-xs font-semibold tracking-wider text-muted uppercase">{k.label}</span>
@@ -380,7 +322,7 @@ export function MatchList({
       {/* Filtros, búsqueda y vista */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div role="group" aria-label="Filtrar partidos" className="flex flex-wrap gap-2 rounded-2xl border border-ink-600 bg-ink-900 p-1.5">
-          <FilterButton active={filter === 'value'} onClick={() => setFilter('value')} icon={byProb ? 'check' : 'bolt'} label={byProb ? 'Probables' : 'Con ventaja'} count={stats.value} accent />
+          <FilterButton active={filter === 'value'} onClick={() => setFilter('value')} icon="bolt" label="Con ventaja" count={stats.value} accent />
           <FilterButton active={filter === 'recommended'} onClick={() => setFilter('recommended')} icon="star" label="Recomendados" count={stats.recommended} accent />
           <FilterButton active={filter === 'all'} onClick={() => setFilter('all')} label="Todos" count={stats.total} />
           <FilterButton active={filter === 'settled'} onClick={() => setFilter('settled')} label="Finalizados" />
@@ -428,55 +370,6 @@ export function MatchList({
         </div>
       </div>
 
-      {/* Recomendar por ventaja (lo medido) o por probabilidad (lo que más se da) */}
-      <div className="flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs font-medium text-faint">Recomendar por</span>
-          <div role="group" aria-label="Recomendar por" className="flex gap-1 rounded-xl border border-ink-600 bg-ink-900 p-1">
-            {(['ventaja', 'probabilidad'] as const).map((v) => (
-              <button
-                key={v}
-                type="button"
-                aria-pressed={rankBy === v}
-                onClick={() => setRankBy(v)}
-                className={`min-h-11 cursor-pointer rounded-lg px-4 text-sm transition-colors duration-200 ${
-                  rankBy === v ? 'bg-fg font-semibold text-ink-950' : 'font-medium text-muted hover:text-fg'
-                }`}
-              >
-                {v === 'ventaja' ? 'Ventaja' : 'Probabilidad'}
-              </button>
-            ))}
-          </div>
-          {byProb && (
-            <>
-              <span className="text-xs font-medium text-faint">Cuota desde</span>
-              <div role="group" aria-label="Cuota mínima" className="flex gap-1 rounded-xl border border-ink-600 bg-ink-900 p-1">
-                {ODDS_STEPS.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    aria-pressed={minOdds === v}
-                    onClick={() => setMinOdds(v)}
-                    className={`min-h-11 min-w-12 cursor-pointer rounded-lg px-2.5 font-mono text-sm transition-colors duration-200 ${
-                      minOdds === v ? 'bg-lime font-bold text-ink-950' : 'text-muted hover:text-fg'
-                    }`}
-                  >
-                    {v.toFixed(2)}
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-        {byProb && (
-          <p className="m-0 text-xs leading-relaxed text-muted">
-            Recomendada = la línea con más probabilidad de darse con cuota desde {minOdds.toFixed(2)} y {pct(PROB_MIN)} o más (probabilidad de
-            las casas sin su margen, en tus casas; en lo ya jugado se cumple). "Rentable desde" es la cuota mínima para ganar a la larga:
-            1 ÷ probabilidad. Si tu casa paga menos que eso, acertarás seguido pero a la larga quedas un poco abajo.
-          </p>
-        )}
-      </div>
-
       {/* Sin resultados con este filtro */}
       {activeCount === 0 && (
         <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-ink-500 bg-ink-850 p-10 text-center">
@@ -518,6 +411,7 @@ export function MatchList({
             const notEligible = ana?.eligible === false
             const accentText = isNbaScope ? 'text-sky' : 'text-lime'
             const dense = size === 'compacto'
+            const likelyLine = m.likely?.find((o) => o.odds >= LINE_MIN_ODDS) ?? m.likely?.[m.likely.length - 1] ?? null
             const label = ana && (
               <span className={`flex items-center gap-2 text-xs font-bold tracking-[0.14em] uppercase ${notEligible ? 'text-muted' : 'text-gold'}`}>
                 <span aria-hidden="true" className={`size-1.5 rotate-45 ${notEligible ? 'bg-muted' : 'bg-gold'}`} />
@@ -553,25 +447,12 @@ export function MatchList({
                       <Icon name="star" size={13} strokeWidth={2.4} />
                       Pick del día
                     </span>
-                  ) : byProb ? (
-                    isProbable(m) ? (
-                      <span className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold tracking-wider uppercase ${
-                        isNbaScope ? 'border-sky/40 bg-sky/10 text-sky' : 'border-lime/45 bg-lime/10 text-lime'
-                      }`}>
-                        <Icon name="check" size={13} strokeWidth={2.4} />
-                        Recomendada
-                      </span>
-                    ) : null
                   ) : hasAdvantage ? (
                     <span className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold tracking-wider uppercase ${
                       isNbaScope ? 'border-sky/40 bg-sky/10 text-sky' : 'border-lime/45 bg-lime/10 text-lime'
                     }`}>
                       <Icon name="bolt" size={13} strokeWidth={2.4} />
                       Ventaja +EV
-                    </span>
-                  ) : notEligible ? (
-                    <span className="rounded-full border border-ink-500 bg-ink-800 px-3 py-1 text-xs font-semibold text-muted">
-                      No recomendada
                     </span>
                   ) : null}
                   {m.final_score && (
@@ -596,8 +477,22 @@ export function MatchList({
                   </h4>
                 )}
 
-                {byProb ? (
-                  <ProbableBox o={probableOf(m)} minOdds={minOdds} teams={teams} nba={isNbaScope} boxClass={sz.box} />
+                {!isRec && !hasAdvantage && likelyLine ? (
+                  <ProbableBox o={likelyLine} teams={teams} nba={isNbaScope} boxClass={sz.box}>
+                    {ana?.model_view && (
+                      <div className="flex flex-col gap-0.5 rounded-lg border border-dashed border-ink-500 px-3 py-2 text-xs text-muted">
+                        <span className="font-semibold tracking-wide uppercase">Según el modelo solo · sin validar</span>
+                        <span className="text-sm text-fg-2">
+                          {ana.model_view.player && `${ana.model_view.player} · `}
+                          {formatSelection(ana.model_view.market, ana.model_view.selection, teams)}
+                          <span className="font-mono">
+                            {' '}· {ana.model_view.odds.toFixed(2)}
+                            {ana.model_view.bookmaker ? ` ${ana.model_view.bookmaker}` : ''} · modelo {pct(ana.model_view.probability)}
+                          </span>
+                        </span>
+                      </div>
+                    )}
+                  </ProbableBox>
                 ) : ana ? (
                   <div className={`flex flex-col border border-ink-600 bg-ink-900/70 ${sz.box}`}>
                     {dense ? (
@@ -762,7 +657,6 @@ export function MatchList({
                           {ana.player && <span className="block text-xs font-bold text-muted uppercase">{ana.player}</span>}
                           <span className={`font-bold ${ana.eligible === false ? 'text-fg-2' : 'text-fg'}`}>{formatSelection(ana.market, ana.selection, teams)}</span>
                           <span className="block text-xs text-muted">{formatMarket(ana.market)}</span>
-                          {ana.eligible === false && <span className="block text-xs text-faint">No recomendada</span>}
                         </div>
                       ) : (
                         <span className="text-xs text-muted">Sin ventaja</span>
