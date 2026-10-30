@@ -81,7 +81,10 @@ export function formatSelection(market: string, selection: string, teams?: Teams
   if (stat) return `${SELECTION_LABELS[selection] ?? selection} ${line(market, stat.prefix)} ${stat.name}`
   if (market.startsWith('TEAM_OU_')) {
     const l = market.replace(/^TEAM_OU_(HOME|AWAY)_/, '')
-    return `${SELECTION_LABELS[selection] ?? selection} ${l} goles`
+    const label = `${SELECTION_LABELS[selection] ?? selection} ${l} goles`
+    // Goles de UN equipo: sin su nombre se confunde con el total del partido.
+    const team = market.startsWith('TEAM_OU_HOME_') ? teams?.home : teams?.away
+    return team ? `${team}: ${label.charAt(0).toLowerCase()}${label.slice(1)}` : label
   }
   if (market.startsWith('OU_')) return `${SELECTION_LABELS[selection] ?? selection} ${line(market, 'OU_')} goles`
   if (market.startsWith('AH_')) {

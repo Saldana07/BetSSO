@@ -2,80 +2,94 @@ import { useState, useMemo } from 'react'
 import { isNba } from '../format'
 import type { DailyCandidate, MatchSummary, Scope, Validation } from '../types'
 import { ConfidenceBadge } from './ConfidenceBadge'
-import { Icon } from './Icon'
+import { Icon, type IconName } from './Icon'
 import { formatMarket, formatSelection } from './MarketLabel'
-
-
 
 function time(iso: string): string {
   return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
 }
 
 function marketsLabel(m: MatchSummary, scope: Scope): string {
-  if (m.n_evaluated === 0) return m.status === 'SCHEDULED' ? 'Sin analizar' : 'Sin analizar'
+  if (m.n_evaluated === 0) return 'Sin analizar'
   const n = m.n_evaluated ?? m.n_markets
   if (scope === 'nba_players') return `${n} ${n === 1 ? 'línea' : 'líneas'}`
   return `${n} ${n === 1 ? 'mercado' : 'mercados'}`
 }
 
-const VALIDATION_STYLE: Record<Validation, string> = {
-  VALIDADO: 'border-win/40 text-win bg-win/10 shadow-[0_0_12px_rgba(110,231,168,0.1)]',
-  SIN_VALIDAR: 'border-ink-500 text-fg-2 bg-ink-800',
-  SIN_VENTAJA: 'border-loss-line text-loss bg-loss/10',
+const pct = (p: number, digits = 0) => `${(p * 100).toFixed(digits)}%`
+const signedPct = (p: number) => `${p > 0 ? '+' : ''}${(p * 100).toFixed(1)}%`
+
+const VALIDATION: Record<Validation, { label: string; className: string }> = {
+  VALIDADO: { label: 'Validado', className: 'border-win/40 bg-win/10 text-win' },
+  SIN_VALIDAR: { label: 'Experimental', className: 'border-ink-500 bg-ink-800 text-fg-2' },
+  SIN_VENTAJA: { label: 'Sin ventaja', className: 'border-loss-line bg-loss/10 text-loss' },
 }
 
 type FilterOption = 'all' | 'value' | 'recommended' | 'settled'
 type ViewMode = 'cards' | 'table'
 
-/** Barra de probabilidad visual: Modelo vs Cuota Implícita de la Casa */
-function ProbabilityMeter({
-  modelProb,
-  impliedProb,
-  accentColor = 'lime',
-}: {
-  modelProb: number
-  impliedProb: number
-  accentColor?: 'lime' | 'sky'
-}) {
-  const modelPct = Math.min(Math.max(modelProb * 100, 5), 95)
-  const impliedPct = Math.min(Math.max(impliedProb * 100, 5), 95)
-  const diffPct = (modelProb - impliedProb) * 100
-  const isPositive = diffPct > 0
-
-  const barColor = accentColor === 'sky'
-    ? 'from-sky-400 to-blue-500'
-    : 'from-lime to-emerald-400'
-
+/** Modelo contra lo que la casa exige: dos barras con etiqueta y valor (el
+ *  color nunca va solo) y la diferencia en puntos. */
+function ProbabilityMeter({ modelProb, impliedProb, nba }: { modelProb: number; impliedProb: number; nba: boolean }) {
+  const diff = modelProb - impliedProb
+  const positive = diff > 0
+  const fill = nba ? 'from-sky to-sky/60' : 'from-lime to-lime/55'
+  const rows = [
+    { label: 'Modelo', value: modelProb, bar: `bg-gradient-to-r ${fill}`, text: 'text-fg' },
+    { label: 'Casa exige', value: impliedProb, bar: 'bg-ink-400', text: 'text-fg-2' },
+  ]
   return (
-    <div className="flex flex-col gap-1.5 w-full pt-1">
-      <div className="flex items-center justify-between text-xs">
-        <span className="flex items-center gap-1.5 text-fg-2">
-          <span className={`inline-block size-2 rounded-full ${accentColor === 'sky' ? 'bg-sky' : 'bg-lime'}`} />
-          Modelo: <strong className="font-mono text-fg font-bold">{(modelProb * 100).toFixed(0)}%</strong>
-        </span>
-        <span className="text-muted text-[11px]">
-          Casa exige: <strong className="font-mono text-fg-2 font-medium">{(impliedProb * 100).toFixed(0)}%</strong>
-        </span>
-        <span className={`font-mono text-xs font-bold ${isPositive ? 'text-lime' : 'text-faint'}`}>
-          {isPositive ? `+${diffPct.toFixed(1)}% ventaja` : `${diffPct.toFixed(1)}%`}
-        </span>
-      </div>
-
-      {/* Track visual */}
-      <div className="relative h-2 w-full rounded-full bg-ink-900 border border-ink-700/80 overflow-hidden">
-        {/* Barra del modelo */}
-        <div
-          className={`h-full rounded-full bg-gradient-to-r ${barColor} transition-all duration-500`}
-          style={{ width: `${modelPct}%` }}
-        />
-        {/* Marcador de la casa */}
-        <div
-          className="absolute top-0 bottom-0 w-1 bg-white shadow-[0_0_6px_rgba(255,255,255,0.8)] z-10"
-          style={{ left: `${impliedPct}%` }}
-          title={`Cuota exige ${(impliedProb * 100).toFixed(1)}%`}
-        />
-      </div>
+    <div className="flex flex-col gap-2.5">
+      {rows.map((r) => (
+        <div key={r.label} className="grid grid-cols-[5.5rem_minmax(0,1fr)_3.25rem] items-center gap-3">
+          <span className="text-xs font-medium text-muted">{r.label}</span>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-ink-900 ring-1 ring-ink-700"
+            role="meter"
+            aria-label={r.label}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(r.value * 100)}
+          >
+            <div className={`h-full rounded-full ${r.bar}`} style={{ width: `${Math.min(Math.max(r.value * 100, 2), 100)}%` }} />
+          </div>
+          <span className={`text-right font-mono text-sm font-semibold ${r.text}`}>{pct(r.value)}</span>
+        </div>
+      ))}
+      <span className={`self-end font-mono text-xs font-semibold ${positive ? (nba ? 'text-sky' : 'text-lime') : 'text-faint'}`}>
+        {positive ? `El modelo ve ${(diff * 100).toFixed(1)} puntos más` : `${(diff * 100).toFixed(1)} puntos`}
+      </span>
     </div>
+  )
+}
+
+function FilterButton({ active, onClick, icon, label, count, accent }: {
+  active: boolean
+  onClick: () => void
+  icon?: IconName
+  label: string
+  count?: number
+  accent?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex min-h-11 cursor-pointer items-center gap-2 rounded-xl px-4 text-sm font-semibold transition-colors duration-200 ${
+        active
+          ? accent
+            ? 'bg-lime text-ink-950'
+            : 'bg-fg text-ink-950'
+          : 'text-fg-2 hover:bg-ink-800 hover:text-fg'
+      }`}
+    >
+      {icon && <Icon name={icon} size={16} strokeWidth={2.2} />}
+      <span>{label}</span>
+      {count !== undefined && (
+        <span className={`rounded-md px-1.5 py-0.5 font-mono text-xs ${active ? 'bg-ink-950/15' : 'bg-ink-750 text-muted'}`}>{count}</span>
+      )}
+    </button>
   )
 }
 
@@ -171,157 +185,95 @@ export function MatchList({
 
   return (
     <section aria-label={`Partidos de ${when}`} className="flex flex-col gap-5">
-      {/* KPI Strip Superior: Resumen del Día */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="flex flex-col gap-0.5 rounded-2xl border border-ink-700/80 bg-ink-850/90 p-3 sm:p-4 shadow-sm">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Partidos Analizados</span>
-          <span className="font-mono text-xl sm:text-2xl font-bold text-fg">{stats.total}</span>
-        </div>
-        <div className="flex flex-col gap-0.5 rounded-2xl border border-lime/30 bg-lime/[0.04] p-3 sm:p-4 shadow-sm">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-lime">Con Ventaja (+EV)</span>
-          <span className="font-mono text-xl sm:text-2xl font-bold text-lime">{stats.value}</span>
-        </div>
-        <div className="flex flex-col gap-0.5 rounded-2xl border border-ink-700/80 bg-ink-850/90 p-3 sm:p-4 shadow-sm">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Cuota Promedio</span>
-          <span className="font-mono text-xl sm:text-2xl font-bold text-fg-2">{stats.avgOdds}</span>
-        </div>
-        <div className="flex flex-col gap-0.5 rounded-2xl border border-ink-700/80 bg-ink-850/90 p-3 sm:p-4 shadow-sm">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted">Mayor Ventaja</span>
-          <span className="font-mono text-xl sm:text-2xl font-bold text-lime">+{stats.maxEv}%</span>
-        </div>
+      {/* Resumen del día */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          { label: 'Analizados', value: String(stats.total), tone: 'text-fg' },
+          { label: 'Con ventaja (+EV)', value: String(stats.value), tone: 'text-lime' },
+          { label: 'Cuota promedio', value: stats.avgOdds, tone: 'text-fg' },
+          { label: 'Mayor ventaja', value: `+${stats.maxEv}%`, tone: 'text-lime neon-text' },
+        ].map((k) => (
+          <div key={k.label} className="cyber-card flex flex-col gap-1 rounded-2xl p-4">
+            <span className="text-xs font-semibold tracking-wider text-muted uppercase">{k.label}</span>
+            <span className={`font-mono text-2xl font-bold ${k.tone}`}>{k.value}</span>
+          </div>
+        ))}
       </div>
 
-      {/* Barra de Control: Filtros y Modos de Vista */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-ink-700/80 pb-4">
-        {/* Tabs de Filtro */}
-        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-2xl bg-ink-900 border border-ink-700/60">
-          <button
-            type="button"
-            onClick={() => setFilter('value')}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-              filter === 'value'
-                ? 'bg-lime text-ink-950 shadow-sm font-bold'
-                : 'text-fg-2 hover:text-fg hover:bg-ink-800'
-            }`}
-          >
-            <span>⚡ Con Ventaja (+EV)</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${filter === 'value' ? 'bg-ink-950/20 text-ink-950' : 'bg-ink-750 text-muted'}`}>
-              {stats.value}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter('recommended')}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-              filter === 'recommended'
-                ? 'bg-lime text-ink-950 shadow-sm font-bold'
-                : 'text-fg-2 hover:text-fg hover:bg-ink-800'
-            }`}
-          >
-            <span>★ Recomendados</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${filter === 'recommended' ? 'bg-ink-950/20 text-ink-950' : 'bg-ink-750 text-muted'}`}>
-              {stats.recommended}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter('all')}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-              filter === 'all'
-                ? 'bg-ink-700 text-fg shadow-sm font-bold'
-                : 'text-fg-2 hover:text-fg hover:bg-ink-800'
-            }`}
-          >
-            <span>Todos</span>
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${filter === 'all' ? 'bg-ink-600 text-fg' : 'bg-ink-750 text-muted'}`}>
-              {stats.total}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setFilter('settled')}
-            className={`flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-all ${
-              filter === 'settled'
-                ? 'bg-ink-700 text-fg shadow-sm font-bold'
-                : 'text-fg-2 hover:text-fg hover:bg-ink-800'
-            }`}
-          >
-            <span>Finalizados</span>
-          </button>
+      {/* Filtros, búsqueda y vista */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <div role="group" aria-label="Filtrar partidos" className="flex flex-wrap gap-2 rounded-2xl border border-ink-600 bg-ink-900 p-1.5">
+          <FilterButton active={filter === 'value'} onClick={() => setFilter('value')} icon="bolt" label="Con ventaja" count={stats.value} accent />
+          <FilterButton active={filter === 'recommended'} onClick={() => setFilter('recommended')} icon="star" label="Recomendados" count={stats.recommended} accent />
+          <FilterButton active={filter === 'all'} onClick={() => setFilter('all')} label="Todos" count={stats.total} />
+          <FilterButton active={filter === 'settled'} onClick={() => setFilter('settled')} label="Finalizados" />
         </div>
 
-        {/* Buscador y Toggle de Vista (Cards / Table) */}
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex-1 md:w-56">
+        <div className="flex items-center gap-2">
+          <label className="relative flex-1 lg:w-64">
+            <span className="sr-only">{scope === 'nba_players' ? 'Buscar jugador o equipo' : 'Buscar equipo o liga'}</span>
+            <Icon name="search" size={16} className="pointer-events-none absolute top-1/2 left-3.5 -translate-y-1/2 text-faint" />
             <input
-              type="text"
-              placeholder={scope === 'nba_players' ? 'Buscar jugador o equipo...' : 'Buscar equipo o liga...'}
+              type="search"
+              placeholder={scope === 'nba_players' ? 'Buscar jugador o equipo' : 'Buscar equipo o liga'}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="w-full rounded-xl border border-ink-600 bg-ink-900/90 px-3.5 py-1.5 text-xs text-fg placeholder:text-muted focus:border-lime focus:outline-none focus:ring-1 focus:ring-lime"
+              className="min-h-11 w-full rounded-xl border border-ink-600 bg-ink-900 pr-10 pl-10 text-sm text-fg placeholder:text-faint focus:border-lime focus:outline-none"
             />
             {search && (
               <button
                 type="button"
                 onClick={() => setSearch('')}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-fg text-xs"
+                aria-label="Borrar búsqueda"
+                className="absolute top-1/2 right-1.5 flex size-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg text-muted hover:bg-ink-800 hover:text-fg"
               >
-                ✕
+                <Icon name="x" size={14} strokeWidth={2.2} />
               </button>
             )}
-          </div>
-
-          <div className="flex items-center rounded-xl bg-ink-900 border border-ink-700/60 p-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('cards')}
-              title="Vista de Tarjetas Visuales"
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
-                viewMode === 'cards' ? 'bg-ink-700 text-fg shadow-sm' : 'text-muted hover:text-fg-2'
-              }`}
-            >
-              Tarjetas
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              title="Vista de Tabla Condensada"
-              className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-all ${
-                viewMode === 'table' ? 'bg-ink-700 text-fg shadow-sm' : 'text-muted hover:text-fg-2'
-              }`}
-            >
-              Tabla
-            </button>
+          </label>
+          <div role="group" aria-label="Vista" className="flex gap-1 rounded-xl border border-ink-600 bg-ink-900 p-1">
+            {([['cards', 'grid', 'Tarjetas'], ['table', 'rows', 'Tabla']] as const).map(([mode, icon, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setViewMode(mode)}
+                aria-pressed={viewMode === mode}
+                aria-label={label}
+                title={label}
+                className={`flex size-11 cursor-pointer items-center justify-center rounded-lg transition-colors duration-200 ${
+                  viewMode === mode ? 'bg-ink-700 text-fg' : 'text-muted hover:text-fg'
+                }`}
+              >
+                <Icon name={icon} size={18} />
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Lista Vacía con este filtro */}
+      {/* Sin resultados con este filtro */}
       {activeCount === 0 && (
-        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed border-ink-600 bg-ink-850/60 p-10 text-center">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-ink-800 text-faint mb-3">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border border-dashed border-ink-500 bg-ink-850 p-10 text-center">
+          <div className="flex size-12 items-center justify-center rounded-2xl bg-ink-800 text-faint">
             <Icon name="trend" size={24} />
           </div>
-          <h4 className="m-0 font-display text-base font-bold text-fg">No hay partidos con el filtro seleccionado</h4>
-          <p className="mt-1 mb-4 text-xs text-muted max-w-md">
+          <h4 className="m-0 text-base font-bold text-fg">Ningún partido con este filtro</h4>
+          <p className="m-0 max-w-md text-sm text-muted">
             {filter === 'value'
-              ? 'Actualmente ningún mercado de este día supera el umbral de valor (+EV). Puedes cambiar a "Todos" para ver el calendario completo de análisis.'
-              : 'Prueba buscando con otro término o limpiando los filtros.'}
+              ? 'Hoy ningún mercado supera el umbral de ventaja (+EV). En "Todos" está el calendario completo de análisis.'
+              : 'Prueba con otro término o limpia los filtros.'}
           </p>
           <button
             type="button"
             onClick={() => { setFilter('all'); setSearch('') }}
-            className="rounded-xl bg-ink-700 px-4 py-2 text-xs font-semibold text-fg hover:bg-ink-600 transition-colors"
+            className="min-h-11 cursor-pointer rounded-xl border border-ink-500 px-5 text-sm font-semibold text-fg transition-colors duration-200 hover:border-lime hover:text-lime"
           >
             Ver todos los partidos ({matches.length})
           </button>
         </div>
       )}
 
-      {/* MODO 1: TARJETAS VISUALES MODERNAS */}
+      {/* Tarjetas */}
       {activeCount > 0 && viewMode === 'cards' && (
         <div className="grid gap-4 md:grid-cols-2">
           {filteredMatches.map((m) => {
@@ -330,201 +282,142 @@ export function MatchList({
             const teams = { home: m.home_team, away: m.away_team }
             const isSettled = Boolean(ana?.is_settled || (m.status === 'FINISHED' && m.final_score !== null))
             const won = ana?.is_win
-
             const odds = ana?.odds ?? 1.0
             const ev = ana?.expected_value ?? 0
             const modelProb = ana?.model_probability ?? 0
             const impliedProb = ana?.implied_probability ?? (odds > 0 ? 1 / odds : 0)
-            const bookmaker = ana?.bookmaker ?? null
-            const market = ana?.market ?? ''
-            const selection = ana?.selection ?? ''
-            const validation = ana?.validation ?? 'SIN_VALIDAR'
+            const validation = VALIDATION[ana?.validation ?? 'SIN_VALIDAR'] ?? VALIDATION.SIN_VALIDAR
             const hasAdvantage = ev > 0
+            const accentText = isNbaScope ? 'text-sky' : 'text-lime'
 
             return (
-              <div
+              <article
                 key={m.match_id}
-                className={`relative flex flex-col justify-between rounded-3xl border p-5 transition-all duration-200 group ${
-                  isRec
-                    ? 'border-lime/50 bg-gradient-to-br from-lime/[0.07] via-ink-850 to-ink-900 shadow-[0_6px_28px_-8px_rgba(200,241,105,0.18)] hover:border-lime/70'
-                    : hasAdvantage
-                    ? 'border-ink-600 bg-ink-850 hover:border-ink-500 hover:shadow-md'
-                    : 'border-ink-700/60 bg-ink-900/80 opacity-80 hover:opacity-100 hover:border-ink-600'
+                aria-label={`${m.home_team} contra ${m.away_team}`}
+                className={`flex flex-col gap-4 rounded-3xl p-5 transition-shadow duration-200 hover:shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)] sm:p-6 ${
+                  isRec ? 'cyber-card-pick' : hasAdvantage ? 'cyber-card-value' : 'cyber-card'
                 }`}
               >
-                <div className="flex flex-col gap-3.5">
-                  {/* Encabezado: Hora, Liga, Estado y Badge */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-700/60 pb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-semibold text-fg-2 flex items-center gap-1.5 bg-ink-800 px-2.5 py-0.5 rounded-lg border border-ink-700/60">
-                        <Icon name="clock" size={13} className="text-muted" />
-                        {time(m.kickoff_utc)}
-                      </span>
-                      <span className="text-xs font-medium text-muted truncate max-w-[150px] sm:max-w-xs">{m.league}</span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {isRec ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-lime px-2.5 py-0.5 text-[10px] font-black text-ink-950 tracking-wider uppercase shadow-sm">
-                          ★ PICK DEL DÍA
-                        </span>
-                      ) : hasAdvantage ? (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-lime/10 border border-lime/30 px-2.5 py-0.5 text-[10px] font-bold text-lime tracking-wide uppercase">
-                          ⚡ VENTAJA +EV
-                        </span>
-                      ) : null}
-
-                      {m.final_score && (
-                        <span className="rounded-lg bg-ink-800 px-2 py-0.5 font-mono text-xs font-bold text-fg border border-ink-600">
-                          FT: {m.final_score}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Nombre de Equipos */}
-                  <div>
-                    <h4 className="m-0 text-base sm:text-lg font-bold font-display text-fg leading-snug">
-                      {m.home_team} <span className="text-faint font-normal text-xs sm:text-sm">vs</span> {m.away_team}
-                    </h4>
-                  </div>
-
-                  {/* BLOQUE DESTACADO: EL PRONÓSTICO */}
-                  {ana ? (
-                    <div className={`flex flex-col gap-3 rounded-2xl p-4 transition-all ${
-                      isRec
-                        ? 'bg-lime/[0.08] border border-lime/30'
-                        : hasAdvantage
-                        ? 'bg-ink-800/90 border border-ink-600'
-                        : 'bg-ink-800/50 border border-ink-700/60'
+                {/* Hora, liga y etiqueta */}
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="flex items-center gap-1.5 rounded-lg border border-ink-600 bg-ink-900 px-2.5 py-1 font-mono text-xs font-semibold text-fg-2">
+                    <Icon name="clock" size={13} className="text-muted" />
+                    {time(m.kickoff_utc)}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-sm text-muted">{m.league}</span>
+                  {isRec ? (
+                    <span className="flex items-center gap-1.5 rounded-full bg-gold px-3 py-1 text-xs font-extrabold tracking-wider text-ink-950 uppercase">
+                      <Icon name="star" size={13} strokeWidth={2.4} />
+                      Pick del día
+                    </span>
+                  ) : hasAdvantage ? (
+                    <span className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold tracking-wider uppercase ${
+                      isNbaScope ? 'border-sky/40 bg-sky/10 text-sky' : 'border-lime/45 bg-lime/10 text-lime'
                     }`}>
-                      {/* Cabecera del Pronóstico */}
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-bold tracking-wider uppercase flex items-center gap-1.5 text-fg-2">
-                          <span className={`size-2 rounded-full ${hasAdvantage ? (isNbaScope ? 'bg-sky' : 'bg-lime animate-pulse') : 'bg-faint'}`} />
-                          {ana.player ? 'Línea de Jugador' : 'Pronóstico Principal'}
-                        </span>
-
-                        {isSettled && (
-                          <div>
-                            {won === true && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-win/20 border border-win/40 px-2.5 py-0.5 text-xs font-bold text-win">
-                                <Icon name="check" size={13} /> Acertado (+{(odds - 1).toFixed(2)}u)
-                              </span>
-                            )}
-                            {won === false && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-loss/20 border border-loss/40 px-2.5 py-0.5 text-xs font-bold text-loss">
-                                <Icon name="x" size={13} /> Fallado (-1.00u)
-                              </span>
-                            )}
-                            {won === null && (
-                              <span className="text-xs text-muted">Liquidando...</span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-
-                      {/* Texto del Pronóstico en GRANDE y NÍTIDO */}
-                      <div className="flex flex-col gap-0.5">
-                        {ana.player && (
-                          <span className="text-xs font-bold uppercase tracking-wider text-muted">
-                            {ana.player}
-                          </span>
-                        )}
-                        <p className="m-0 font-display text-lg sm:text-xl font-black text-fg leading-snug">
-                          <span className={hasAdvantage ? (isNbaScope ? 'text-sky' : 'text-lime') : 'text-fg'}>
-                            {formatSelection(market, selection, teams)}
-                          </span>
-                        </p>
-                        {!ana.player && (
-                          <span className="text-xs text-muted">
-                            {formatMarket(market)}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Pills de Métricas Clave: Cuota, Casa y EV */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-ink-700/60">
-                        {/* Pill Cuota */}
-                        <div className="flex items-baseline gap-1.5 rounded-xl bg-ink-900 border border-ink-700 px-3 py-1.5">
-                          <span className="text-[11px] text-muted font-medium">Cuota</span>
-                          <span className="font-mono text-base font-black text-fg">{odds.toFixed(2)}</span>
-                          {bookmaker && (
-                            <span className="text-[10px] text-faint ml-0.5 truncate max-w-[80px]">
-                              {bookmaker}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Pill EV */}
-                        <div className={`flex items-baseline gap-1.5 rounded-xl px-3 py-1.5 border font-mono ${
-                          ev > 0
-                            ? 'bg-lime/10 border-lime/30 text-lime font-bold'
-                            : 'bg-ink-900 border-ink-700 text-faint'
-                        }`}>
-                          <span className="text-[11px] font-sans font-medium opacity-80">Ventaja</span>
-                          <span className="text-sm font-black">
-                            {ev > 0 ? `+${(ev * 100).toFixed(1)}%` : `${(ev * 100).toFixed(1)}%`}
-                          </span>
-                        </div>
-
-                        {/* Badge Validación */}
-                        <span className={`inline-block rounded-lg border px-2 py-1 text-[10px] font-semibold ${VALIDATION_STYLE[validation] ?? VALIDATION_STYLE.SIN_VALIDAR}`}>
-                          {validation === 'VALIDADO' ? 'Validado' : validation === 'SIN_VENTAJA' ? 'Sin ventaja' : 'Experimental'}
-                        </span>
-                      </div>
-
-                      {/* Barra de Probabilidad Visual (Solo si cuota > 1) */}
-                      {odds > 1 && (
-                        <ProbabilityMeter
-                          modelProb={modelProb}
-                          impliedProb={impliedProb}
-                          accentColor={isNbaScope ? 'sky' : 'lime'}
-                        />
-                      )}
-                    </div>
-                  ) : (
-                    <div className="rounded-2xl border border-dashed border-ink-600 bg-ink-800/40 p-4 text-xs text-muted">
-                      <span>No hay pronóstico favorable destacado para este partido en este momento.</span>
-                    </div>
+                      <Icon name="bolt" size={13} strokeWidth={2.4} />
+                      Ventaja +EV
+                    </span>
+                  ) : null}
+                  {m.final_score && (
+                    <span className="rounded-lg border border-ink-500 bg-ink-800 px-2 py-1 font-mono text-xs font-bold text-fg">
+                      Final {m.final_score}
+                    </span>
                   )}
                 </div>
 
-                {/* Botón inferior para abrir modal */}
-                <div className="flex items-center justify-between pt-3 mt-3 border-t border-ink-700/60 text-xs text-muted">
-                  <span className="text-[11px]">
-                    {marketsLabel(m, scope)}
+                {/* Equipos en grande */}
+                <h4 className="m-0 flex flex-col gap-0.5 text-xl leading-tight font-extrabold tracking-tight text-fg sm:text-2xl">
+                  <span>{m.home_team}</span>
+                  <span className="flex items-center gap-2">
+                    <span className="text-xs font-semibold tracking-widest text-faint uppercase">vs</span>
+                    {m.away_team}
                   </span>
+                </h4>
+
+                {ana ? (
+                  <div className="flex flex-col gap-4 rounded-2xl border border-ink-600 bg-ink-900/70 p-4">
+                    {/* Pronóstico principal */}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex min-w-0 flex-col gap-1">
+                        <span className="flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-gold uppercase">
+                          <span aria-hidden="true" className="size-1.5 rotate-45 bg-gold" />
+                          {ana.player ? 'Línea de jugador' : 'Pronóstico principal'}
+                        </span>
+                        {ana.player && <span className="text-sm font-semibold text-fg-2">{ana.player}</span>}
+                        <p className="m-0 text-2xl leading-tight font-extrabold tracking-tight text-fg">
+                          {formatSelection(ana.market, ana.selection, teams)}
+                        </p>
+                        {!ana.player && <span className="text-sm text-muted">{formatMarket(ana.market)}</span>}
+                      </div>
+                      {isSettled && won != null && (
+                        <span className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-bold ${
+                          won ? 'border-win/40 bg-win/10 text-win' : 'border-loss/40 bg-loss/10 text-loss'
+                        }`}>
+                          <Icon name={won ? 'check' : 'x'} size={13} strokeWidth={2.4} />
+                          {won ? `Acertado +${(odds - 1).toFixed(2)} u` : 'Fallado −1 u'}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Cuota, ventaja y validación */}
+                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 border-t border-ink-700 pt-4">
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-xs font-medium text-muted">Cuota{ana.bookmaker ? ` · ${ana.bookmaker}` : ''}</span>
+                        <span className="font-mono text-3xl font-bold text-fg">{odds.toFixed(2)}</span>
+                      </div>
+                      <div className="flex flex-col items-end gap-0.5 text-right">
+                        <span className="text-xs font-medium text-muted">Ventaja</span>
+                        <span className={`font-mono text-3xl font-bold ${hasAdvantage ? `${accentText} neon-text` : 'text-faint'}`}>
+                          {signedPct(ev)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {odds > 1 && <ProbabilityMeter modelProb={modelProb} impliedProb={impliedProb} nba={isNbaScope} />}
+
+                    <span className={`self-start rounded-lg border px-2.5 py-1 text-xs font-semibold ${validation.className}`}>
+                      {validation.label}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="rounded-2xl border border-dashed border-ink-500 bg-ink-900/60 p-4 text-sm text-muted">
+                    Sin pronóstico con ventaja para este partido por ahora.
+                  </div>
+                )}
+
+                {/* Ver todos los mercados */}
+                <div className="mt-auto flex items-center justify-between gap-3 border-t border-ink-700 pt-4">
+                  <span className="text-sm text-muted">{marketsLabel(m, scope)}</span>
                   <button
                     type="button"
                     onClick={() => onOpen(m)}
-                    className="flex items-center gap-1.5 font-semibold text-fg hover:text-lime transition-colors group-hover:translate-x-0.5"
+                    className="group flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-ink-500 bg-ink-850 px-4 text-sm font-semibold text-fg transition-colors duration-200 hover:border-lime hover:text-lime"
                   >
-                    <span>Ver todos los mercados</span>
-                    <Icon name="chevronRight" size={14} />
+                    Ver todos los mercados
+                    <Icon name="arrowRight" size={16} className="transition-transform duration-200 group-hover:translate-x-0.5" />
                   </button>
                 </div>
-              </div>
+              </article>
             )
           })}
         </div>
       )}
 
-      {/* MODO 2: TABLA CONDENSADA ULTRA RÁPIDA */}
+      {/* Tabla condensada */}
       {activeCount > 0 && viewMode === 'table' && (
-        <div className="overflow-x-auto rounded-3xl border border-ink-600 bg-ink-850 shadow-sm">
+        <div className="cyber-card overflow-x-auto rounded-3xl">
           <table className="w-full text-left text-sm">
             <thead>
-              <tr className="border-b border-ink-700 bg-ink-900/80 text-[11px] font-semibold uppercase tracking-wider text-muted">
-                <th className="py-3.5 pl-5 pr-3">Hora / Partido</th>
-                <th className="py-3.5 px-3">Pronóstico</th>
-                <th className="py-3.5 px-3 text-right">Cuota</th>
-                <th className="py-3.5 px-3 text-right">Ventaja EV</th>
-                <th className="py-3.5 px-3 text-center">Probabilidad</th>
-                <th className="py-3.5 pr-5 text-right">Acción</th>
+              <tr className="border-b border-ink-700 text-xs font-semibold tracking-wider text-muted uppercase">
+                <th className="py-3.5 pr-3 pl-5">Hora / partido</th>
+                <th className="px-3 py-3.5">Pronóstico</th>
+                <th className="px-3 py-3.5 text-right">Cuota</th>
+                <th className="px-3 py-3.5 text-right">Ventaja</th>
+                <th className="px-3 py-3.5 text-center">Modelo</th>
+                <th className="py-3.5 pr-5 text-right"><span className="sr-only">Acción</span></th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-ink-700/60">
+            <tbody className="divide-y divide-ink-700">
               {filteredMatches.map((m) => {
                 const ana = getFavorable(m)
                 const teams = { home: m.home_team, away: m.away_team }
@@ -532,92 +425,50 @@ export function MatchList({
                 const ev = ana?.expected_value ?? 0
                 const odds = ana?.odds ?? 0
                 const modelProb = ana?.model_probability ?? 0
-
                 return (
-                  <tr
-                    key={m.match_id}
-                    onClick={() => onOpen(m)}
-                    className="cursor-pointer hover:bg-ink-800/80 transition-colors"
-                  >
-                    <td className="py-3.5 pl-5 pr-3">
+                  <tr key={m.match_id} className="transition-colors duration-200 hover:bg-ink-800/70">
+                    <td className="py-3.5 pr-3 pl-5">
                       <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs text-muted font-medium">{time(m.kickoff_utc)}</span>
-                        {isRec && (
-                          <span className="rounded bg-lime px-1.5 py-0.2 text-[9px] font-black text-ink-950 uppercase">
-                            Pick
-                          </span>
-                        )}
+                        <span className="font-mono text-xs font-semibold text-muted">{time(m.kickoff_utc)}</span>
+                        {isRec && <span className="rounded bg-gold px-1.5 py-0.5 text-[11px] font-extrabold text-ink-950 uppercase">Pick</span>}
                       </div>
-                      <span className="font-bold text-fg block text-sm mt-0.5">
-                        {m.home_team} vs {m.away_team}
-                      </span>
+                      <span className="mt-0.5 block text-sm font-bold text-fg">{m.home_team} vs {m.away_team}</span>
                       <span className="text-xs text-muted">{m.league}</span>
                     </td>
-
-                    <td className="py-3.5 px-3">
+                    <td className="px-3 py-3.5">
                       {ana ? (
                         <div>
-                          {ana.player && (
-                            <span className="text-[11px] font-bold text-muted block uppercase">
-                              {ana.player}
-                            </span>
-                          )}
-                          <span className={`font-bold ${ev > 0 ? (isNbaScope ? 'text-sky' : 'text-lime') : 'text-fg'}`}>
-                            {formatSelection(ana.market, ana.selection, teams)}
-                          </span>
-                          <span className="text-xs text-muted block">
-                            {formatMarket(ana.market)}
-                          </span>
+                          {ana.player && <span className="block text-xs font-bold text-muted uppercase">{ana.player}</span>}
+                          <span className="font-bold text-fg">{formatSelection(ana.market, ana.selection, teams)}</span>
+                          <span className="block text-xs text-muted">{formatMarket(ana.market)}</span>
                         </div>
                       ) : (
-                        <span className="text-xs text-muted italic">Sin ventaja</span>
+                        <span className="text-xs text-muted">Sin ventaja</span>
                       )}
                     </td>
-
-                    <td className="py-3.5 px-3 text-right">
+                    <td className="px-3 py-3.5 text-right">
                       {odds > 0 ? (
                         <div>
-                          <span className="font-mono font-black text-base text-fg block">{odds.toFixed(2)}</span>
-                          {ana?.bookmaker && <span className="text-[11px] text-muted">{ana.bookmaker}</span>}
+                          <span className="block font-mono text-base font-bold text-fg">{odds.toFixed(2)}</span>
+                          {ana?.bookmaker && <span className="text-xs text-muted">{ana.bookmaker}</span>}
                         </div>
-                      ) : (
-                        <span className="text-muted text-xs">—</span>
-                      )}
+                      ) : <span className="text-xs text-muted">—</span>}
                     </td>
-
-                    <td className="py-3.5 px-3 text-right">
+                    <td className="px-3 py-3.5 text-right">
                       {ana ? (
-                        <span className={`font-mono font-bold text-sm ${ev > 0 ? 'text-lime' : 'text-faint'}`}>
-                          {ev > 0 ? `+${(ev * 100).toFixed(1)}%` : `${(ev * 100).toFixed(1)}%`}
-                        </span>
-                      ) : (
-                        <span className="text-muted text-xs">—</span>
-                      )}
+                        <span className={`font-mono text-sm font-bold ${ev > 0 ? (isNbaScope ? 'text-sky' : 'text-lime') : 'text-faint'}`}>{signedPct(ev)}</span>
+                      ) : <span className="text-xs text-muted">—</span>}
                     </td>
-
-                    <td className="py-3.5 px-3 text-center">
-                      {modelProb > 0 ? (
-                        <div className="flex flex-col items-center">
-                          <span className="font-mono text-xs font-bold text-fg">{(modelProb * 100).toFixed(0)}%</span>
-                          <div className="w-16 h-1.5 rounded-full bg-ink-700 overflow-hidden mt-1">
-                            <div
-                              className={`h-full ${isNbaScope ? 'bg-sky' : 'bg-lime'}`}
-                              style={{ width: `${Math.min(modelProb * 100, 100)}%` }}
-                            />
-                          </div>
-                        </div>
-                      ) : (
-                        <span className="text-muted text-xs">—</span>
-                      )}
+                    <td className="px-3 py-3.5 text-center">
+                      {modelProb > 0 ? <span className="font-mono text-sm font-semibold text-fg">{pct(modelProb)}</span> : <span className="text-xs text-muted">—</span>}
                     </td>
-
                     <td className="py-3.5 pr-5 text-right">
                       <button
                         type="button"
-                        onClick={(e) => { e.stopPropagation(); onOpen(m) }}
-                        className="rounded-xl border border-ink-600 bg-ink-800 px-3 py-1 text-xs font-semibold text-fg hover:border-lime hover:text-lime transition-all"
+                        onClick={() => onOpen(m)}
+                        className="min-h-11 cursor-pointer rounded-xl border border-ink-500 px-4 text-sm font-semibold text-fg transition-colors duration-200 hover:border-lime hover:text-lime"
                       >
-                        Ver más
+                        Ver mercados
                       </button>
                     </td>
                   </tr>

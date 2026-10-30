@@ -467,11 +467,18 @@ def get_match_markets(
     odds_rows = db.execute(
         select(Odds).where(Odds.match_id == match_id, Odds.snapshot_type == "LIVE", Odds.recorded_at == latest)
     ).scalars().all()
+    # La cuota que el usuario puede tomar: la mejor de SUS casas (Betano, Bwin);
+    # otra casa solo si ninguna de las suyas ofrece esa selección. Antes salía
+    # la mejor de todas, y una tarjeta mostraba "1.85 en Pinnacle".
     best: dict[tuple[str, str], Odds] = {}
+    best_allowed: dict[tuple[str, str], Odds] = {}
     for o in odds_rows:
         key = (o.market, o.selection)
         if key not in best or o.odds_value > best[key].odds_value:
             best[key] = o
+        if settings.bookmaker_allowed(o.bookmaker) and (key not in best_allowed or o.odds_value > best_allowed[key].odds_value):
+            best_allowed[key] = o
+    best.update(best_allowed)
 
     # Evidencia de habilidad por mercado (fila más reciente de backtest_results).
     evidence: dict[str, BacktestResult] = {}
