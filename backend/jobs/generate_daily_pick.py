@@ -173,6 +173,12 @@ def _latest_odds(db: Session, match_id: int, market: str) -> list[Odds]:
     return list(db.execute(stmt).scalars().all())
 
 
+def _has_fresh_odds(db: Session, match_id: int) -> bool:
+    latest = db.execute(select(func.max(Odds.recorded_at)).where(
+        Odds.match_id == match_id, Odds.snapshot_type == "LIVE")).scalar_one_or_none()
+    return latest is not None and (datetime.now(timezone.utc) - latest).total_seconds() / 3600 <= settings.max_odds_age_hours
+
+
 def describe_weights(w: LiveWeights) -> str:
     """"peso del modelo 0.36 (57 partidos, t = 1.0); 1X2: 0 (la casa predice mejor)"."""
     p = w.pooled
@@ -207,6 +213,14 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             matches = [m for m in matches if is_colombian(m)]
         elif scope == "europa":
             matches = [m for m in matches if not is_colombian(m)]
+        # Solo se rehacen los partidos con cuotas frescas: sin ellas no se puede
+        # evaluar nada, y borrar lo anterior dejaba el partido "sin analizar"
+        # (pasó el 30/10 al regenerar por la tarde con las cuotas de la mañana).
+        stale = [m for m in matches if not _has_fresh_odds(db, m.id)]
+        if stale:
+            print(f"{len(stale)} partidos sin cuotas frescas (más de {settings.max_odds_age_hours:g} h): "
+                  "se dejan como estaban.")
+        matches = [m for m in matches if m not in stale]
 
         # Idempotencia: si el job se corre más de una vez el mismo día (ej.
         # las cuotas se movieron y se quiere recalcular), se rehacen las
