@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { ApiError, getMatchMarkets } from '../api'
+import { isNba } from '../format'
 import { VALIDATION_LABELS, type MarketRow, type MatchMarkets, type Scope, type Validation } from '../types'
 import { formatMarket, formatSelection } from './MarketLabel'
 
@@ -52,6 +53,10 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
   if (state.status === 'error') return <p className="py-10 text-center text-sm text-loss">{state.message}</p>
 
   const { data } = state
+  // NBA: la probabilidad es el precio justo de las casas (sin margen), no la
+  // opinión del modelo, que medido contra los cierres se equivoca más que ellas.
+  const nba = isNba(scope)
+  const probLabel = nba ? 'Precio justo' : 'Modelo'
   const teams = { home: data.home_team, away: data.away_team }
   const rows = onlyRange ? data.rows.filter((r) => r.in_odds_range) : data.rows
   // El backend ya ordena: EV real primero, luego credibilidad. Si lo primero no
@@ -67,8 +72,8 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
           <span className="text-xs font-semibold tracking-[0.12em] text-faint uppercase">Lo más favorable</span>
           <p className="mt-1.5 mb-0 font-display text-xl font-bold">Nada, hoy no.</p>
           <p className="mt-1.5 mb-0 text-sm leading-relaxed text-muted">
-            Ningún mercado en rango tiene un EV de al menos {(MIN_EV * 100).toFixed(0)}%: el modelo y las casas están de acuerdo en
-            este partido. El mejor era {(rows[0].expected_value * 100).toFixed(1)}%. No apostar también es una decisión.
+            Ningún mercado en rango tiene un EV de al menos {(MIN_EV * 100).toFixed(0)}%:{' '}
+            {nba ? 'en tus casas nadie paga más que el precio justo' : 'el modelo y las casas están de acuerdo'} en este partido. El mejor era {(rows[0].expected_value * 100).toFixed(1)}%. No apostar también es una decisión.
           </p>
         </section>
       )}
@@ -89,7 +94,7 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
             </span>
             <span className="text-faint">·</span>
             <span>
-              modelo {pct(best.model_probability)} vs. mercado {pct(best.implied_probability)}
+              {nba ? 'precio justo' : 'modelo'} {pct(best.model_probability)} vs. lo que exige la cuota {pct(best.implied_probability)}
             </span>
             <span className="text-faint">·</span>
             <span>
@@ -97,7 +102,13 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
             </span>
             <ValidationBadge v={best.validation} />
           </p>
-          {best.validation !== 'VALIDADO' && (
+          {best.validation !== 'VALIDADO' && nba && (
+            <p className="mt-2 mb-0 text-xs text-faint">
+              La casa paga un poco más que el precio justo de las demás, pero no pasó la revisión final del pick (línea lejos de la
+              del mercado o jugador en duda): trátalo como información.
+            </p>
+          )}
+          {best.validation !== 'VALIDADO' && !nba && (
             <p className="mt-2 mb-0 text-xs text-faint">
               Es lo más favorable <em>según el modelo</em>, pero este mercado no está validado contra resultados reales: trátalo como
               análisis, no como recomendación.
@@ -122,8 +133,8 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
             <tr className="text-left text-xs text-faint uppercase">
               <th className="pb-2 font-medium">Mercado</th>
               <th className="pb-2 pl-3 text-right font-medium">Cuota</th>
-              <th className="pb-2 pl-3 text-right font-medium">Modelo</th>
-              <th className="pb-2 pl-3 text-right font-medium">Mercado</th>
+              <th className="pb-2 pl-3 text-right font-medium">{probLabel}</th>
+              <th className="pb-2 pl-3 text-right font-medium">Exige la cuota</th>
               <th className="pb-2 pl-3 text-right font-medium">EV</th>
               <th className="pb-2 pl-3 font-medium">Validación</th>
             </tr>
@@ -165,12 +176,21 @@ export function MarketsTab({ matchId, scope = 'europa' }: { matchId: number; sco
         </table>
       </div>
 
+      {nba ? (
+        <p className="m-0 text-xs leading-relaxed text-faint">
+          <strong className="text-muted">Cómo leer esto.</strong> Solo salen líneas que puedes apostar en tus casas. "Precio justo" es la
+          probabilidad que le dan las casas sin su margen; "Exige la cuota", la que necesitas para no perder. El EV es cuánto paga tu casa
+          por encima de lo justo: esa es la ventaja que usan los picks de la NBA (la opinión del modelo no entra, porque medida contra los
+          cierres reales se equivoca más que las casas).
+        </p>
+      ) : (
       <p className="m-0 text-xs leading-relaxed text-faint">
         <strong className="text-muted">Cómo leer esto.</strong> "Modelo" es la probabilidad que asigna el sistema; "Mercado" la implícita en
         la cuota. El EV es la diferencia convertida a ganancia esperada. Pero un EV alto solo vale algo si el mercado está{' '}
         <em>validado</em>: donde el modelo no le gana a las casas, un EV positivo es más probablemente un error del modelo que una
         oportunidad. Los picks del día aplican ese filtro; esta tabla muestra todo para que decidas con la información completa.
       </p>
+      )}
     </div>
   )
 }

@@ -104,6 +104,28 @@ def _day_picks(db: Session, day, tz, only_picks: bool, settings: Settings, kind:
     return db.execute(q).scalars().all()
 
 
+def _rule(e: NbaEvaluation) -> tuple[float, float] | None:
+    """(probabilidad, ventaja) con la regla de los picks NBA: el precio justo de
+    las casas (sin su margen) contra la cuota. La opinión del modelo no entra:
+    medida contra los cierres, se equivoca más que la casa (w = 0)."""
+    if e.market_fair_probability is None:
+        return None
+    fair = float(e.market_fair_probability)
+    return fair, fair * float(e.best_odds) - 1
+
+
+def _rule_reason(ev: float, odds: float, settings: Settings) -> str:
+    if not settings.odds_min <= odds <= settings.odds_max:
+        return f"Cuota fuera de {settings.odds_min:.2f}–{settings.odds_max:.2f}"
+    if ev <= 0:
+        return "La casa paga menos que el precio justo"
+    if ev < settings.min_pick_ev:
+        return f"Paga apenas más que lo justo (menos de {settings.min_pick_ev * 100:.0f} %)"
+    if ev > settings.max_plausible_ev:
+        return "Diferencia sospechosa: casi siempre es una línea vieja"
+    return "Línea lejos de la del mercado o jugador en duda"
+
+
 def _filter(responses, min_confidence):
     if min_confidence is None:
         return responses
@@ -165,11 +187,17 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
             select(NbaEvaluation)
             .where(NbaEvaluation.game_id.in_(missing_ids), NbaEvaluation.model_version == version)
         ).scalars().all()
+        # Sin pick: la mejor opción con la MISMA regla de los picks (precio justo
+        # de las casas contra la cuota) y solo en las casas del usuario. Antes
+        # salía la opinión del modelo con cuotas de DraftKings: "+20 %" en
+        # tarjetas que el sistema no recomendaría.
         by_game_key: dict[str, tuple] = {}
         for e in evals:
+            rule = _rule(e)
+            if rule is None or not settings.bookmaker_allowed(e.best_bookmaker):
+                continue
             in_range = settings.odds_min <= float(e.best_odds) <= settings.odds_max
-            has_ev = settings.min_pick_ev <= float(e.expected_value) <= settings.max_plausible_ev
-            e_key = (not (in_range and has_ev), not in_range, -float(e.expected_value))
+            e_key = (not in_range, -rule[1])
             cur_key = by_game_key.get(e.game_id)
             if cur_key is None or e_key < cur_key:
                 by_game_key[e.game_id] = e_key
@@ -205,20 +233,19 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
             prop = parse_props_market(e.market) if kind == "player" else None
             p_name = player_map.get(prop[0]) if prop else None
             odds_val = float(e.best_odds)
+            fair, ev = _rule(e)
             return MatchAnalysisSummary(
                 market=e.market,
                 selection=e.selection,
                 bookmaker=e.best_bookmaker,
                 odds=odds_val,
-                model_probability=float(e.model_probability),
+                model_probability=fair,
                 implied_probability=(1.0 / odds_val) if odds_val > 0 else 0.0,
-                expected_value=float(e.expected_value),
+                expected_value=ev,
                 validation="SIN_VALIDAR",
                 is_recommended=False,
-                # Es la opinión del modelo, que en la NBA no le gana a la casa:
-                # los picks salen solo por diferencias de precio entre casas.
                 eligible=False,
-                reason="El modelo no le gana a la casa aquí: un pick necesita que Betano pague más que el precio justo",
+                reason=_rule_reason(ev, odds_val, settings),
                 confidence_label="BAJA",
                 is_settled=e.settled_at is not None,
                 is_win=e.is_win,
@@ -252,17 +279,26 @@ def game_markets(match_id: int, kind: Kind = _KIND, db: Session = Depends(get_db
     picked = set(db.execute(select(NbaPrediction.market, NbaPrediction.selection).where(
         NbaPrediction.game_id == g.id, NbaPrediction.is_pick_of_day.is_(True),
         NbaPrediction.model_version == version)).all())
+    # Misma regla que los picks: precio justo de las casas contra la cuota, y
+    # solo líneas que se pueden apostar en las casas del usuario. Así "lo más
+    # favorable" coincide con el pick en vez de contradecirlo.
+    evals = [e for e in evals if settings.bookmaker_allowed(e.best_bookmaker) and _rule(e) is not None]
     names = _names(db, [e.market for e in evals])
-    rows = [MarketRow(
-        market=e.market, selection=e.selection, bookmaker=e.best_bookmaker or "", odds=float(e.best_odds),
-        model_probability=float(e.model_probability), implied_probability=1 / float(e.best_odds),
-        expected_value=float(e.expected_value), historical_skill=None, backtest_n_bets=None, validation="SIN_VALIDAR",
-        in_odds_range=settings.odds_min <= float(e.best_odds) <= settings.odds_max,
-        ev_suspicious=float(e.expected_value) > settings.max_plausible_ev,
-        is_pick=(e.market, e.selection) in picked,
-        player=names.get(p[0]) if (p := parse_props_market(e.market)) and kind == "player" else None,
-    ) for e in evals]
-    rows.sort(key=lambda r: (not (r.in_odds_range and settings.min_pick_ev <= r.expected_value <= settings.max_plausible_ev), not r.in_odds_range, -r.expected_value))
+    rows = []
+    for e in evals:
+        fair, ev = _rule(e)
+        is_pick = (e.market, e.selection) in picked
+        rows.append(MarketRow(
+            market=e.market, selection=e.selection, bookmaker=e.best_bookmaker or "", odds=float(e.best_odds),
+            model_probability=fair, implied_probability=1 / float(e.best_odds),
+            expected_value=ev, historical_skill=None, backtest_n_bets=None,
+            validation="VALIDADO" if is_pick else "SIN_VALIDAR",
+            in_odds_range=settings.odds_min <= float(e.best_odds) <= settings.odds_max,
+            ev_suspicious=ev > settings.max_plausible_ev,
+            is_pick=is_pick,
+            player=names.get(p[0]) if (p := parse_props_market(e.market)) and kind == "player" else None,
+        ))
+    rows.sort(key=lambda r: (not r.is_pick, not (r.in_odds_range and settings.min_pick_ev <= r.expected_value <= settings.max_plausible_ev), not r.in_odds_range, -r.expected_value))
     history = lambda team_id: db.execute(select(func.count(NbaGame.id)).where(  # noqa: E731
         NbaGame.status == "FINISHED", (NbaGame.home_team_id == team_id) | (NbaGame.away_team_id == team_id))).scalar_one()
     return MatchMarketsResponse(match_id=match_id, home_team=g.home_team.name, away_team=g.away_team.name,
