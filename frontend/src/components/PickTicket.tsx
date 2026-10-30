@@ -401,7 +401,7 @@ export function PickTicket({
   return (
     <article
       aria-label={`Pick: ${pick.home_team} vs ${pick.away_team}`}
-      className={`relative overflow-hidden rounded-3xl border bg-ink-850 transition-all hover:shadow-lg ${
+      className={`relative overflow-hidden rounded-2xl border bg-ink-850 transition-all hover:shadow-lg ${
         positive
           ? isNba
             ? 'border-sky/30 hover:border-sky/50'
@@ -414,7 +414,7 @@ export function PickTicket({
       />
 
       {/* Cabecera */}
-      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-ink-700/60 px-5 py-3.5 sm:px-7">
+      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-ink-700/60 px-4 py-3 sm:px-5">
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-2">
           {rank !== undefined && (
             <span
@@ -430,7 +430,7 @@ export function PickTicket({
         <Badge pick={pick} scope={scope} />
       </div>
 
-      <div className="relative flex flex-col gap-4 px-5 py-5 sm:px-7">
+      <div className="relative flex flex-col gap-3 p-4 sm:px-5">
         {/* Equipos + cuota */}
         <div className="flex items-start justify-between gap-4">
           <div className="flex min-w-0 flex-col gap-0.5">
@@ -524,10 +524,10 @@ export function PickTicket({
           <button
             type="button"
             onClick={onOpen}
-            className="flex w-full items-center justify-center gap-2 rounded-xl border border-ink-600 bg-ink-800/40 py-2 text-xs font-semibold text-fg-2 transition-colors hover:border-ink-500 hover:text-fg"
+            className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-ink-600 bg-ink-800/40 text-sm font-semibold text-fg-2 transition-colors hover:border-ink-500 hover:text-fg"
           >
             Ver todos los mercados
-            <Icon name="arrowRight" size={13} />
+            <Icon name="arrowRight" size={14} />
           </button>
         )}
       </div>

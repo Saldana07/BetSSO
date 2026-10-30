@@ -215,7 +215,11 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                 expected_value=float(e.expected_value),
                 validation="SIN_VALIDAR",
                 is_recommended=False,
-                confidence_label=confidence_label(float(e.expected_value), SkillEvidence(None, None, None)),
+                # Es la opinión del modelo, que en la NBA no le gana a la casa:
+                # los picks salen solo por diferencias de precio entre casas.
+                eligible=False,
+                reason="El modelo no le gana a la casa aquí: un pick necesita que Betano pague más que el precio justo",
+                confidence_label="BAJA",
                 is_settled=e.settled_at is not None,
                 is_win=e.is_win,
                 profit_loss=((odds_val - 1.0) if e.is_win else -1.0) if e.is_win is not None else None,

@@ -113,6 +113,9 @@ export interface MatchAnalysisSummary {
   is_win: boolean | null
   profit_loss: number | null
   player?: string | null
+  /** false: no pasa los filtros de pick (mejor del mercado, sin ventaja suficiente). */
+  eligible?: boolean
+  reason?: string | null
 }
 
 export interface MatchSummary {
@@ -369,3 +372,6 @@ export interface ActionEstimates {
   verificar: { requests: number; matches: number }
   completar: { requests: number; measurement_matches: number }
 }
+
+/** Tamaño de las tarjetas (picks y análisis), elegido por el usuario. */
+export type CardSize = 'compacto' | 'normal'

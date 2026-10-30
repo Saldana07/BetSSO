@@ -339,6 +339,10 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
         ).scalars().all()
         for e in evals:
             evaluations_by_key[(e.match_id, e.market, e.selection)] = e
+    evals_by_match: dict[int, list[MarketEvaluation]] = {}
+    for e in evaluations_by_key.values():
+        evals_by_match.setdefault(e.match_id, []).append(e)
+    weights = load_live_weights(db, settings, version) if match_ids else None
 
     evaluated = dict(db.execute(
         select(MarketEvaluation.match_id, func.count(MarketEvaluation.id))
@@ -392,36 +396,63 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
                 profit_loss=float(p.profit_loss) if p.profit_loss is not None else None,
             )
 
-        # Si no hay pick en Prediction, buscamos en vivo la mejor opción evaluada
-        try:
-            markets = get_match_markets(m_id, db, settings)
-        except HTTPException:
+        # Sin pick ni candidato: ninguna opción pasó los filtros de pick. Se
+        # muestra la mejor del mercado con la MISMA ventaja que deciden los picks
+        # (en Europa, mezclada con la casa; en Colombia, la del modelo), marcada
+        # como no elegible y con el motivo. Antes salía la ventaja cruda del
+        # modelo sobre todos los mercados (incluidos los bloqueados o que ni se
+        # evalúan para picks): 105 de 106 tarjetas de Europa del 24-31/10
+        # mostraban "+EV" en mercados que el sistema no recomendaría.
+        options = []
+        for e in evals_by_match.get(m_id, []):
+            m_p, odds_val = float(e.model_probability), float(e.best_odds)
+            fair = float(e.market_fair_probability) if e.market_fair_probability is not None else None
+            w = weights.weight(e.market) if weights else 0.0
+            if scope == "colombia":
+                p_rule = m_p
+            elif fair is not None:
+                p_rule = fair + w * (m_p - fair)
+            else:
+                continue
+            ev_rule = p_rule * odds_val - 1
+            if not settings.bookmaker_allowed(e.best_bookmaker):
+                reason = "Solo la ofrecen casas que no usas"
+            elif not settings.odds_min <= odds_val <= settings.odds_max:
+                reason = f"Cuota fuera de {settings.odds_min:.2f}–{settings.odds_max:.2f}"
+            elif scope != "colombia" and w <= 0:
+                reason = "En este tipo de mercado la casa acierta más que el modelo"
+            elif e.validation == "SIN_VENTAJA":
+                reason = "El historial de este mercado no muestra ventaja"
+            elif e.validation != "VALIDADO":
+                reason = "Mercado sin validar todavía"
+            elif ev_rule < settings.min_pick_ev:
+                reason = f"Ventaja menor al {settings.min_pick_ev * 100:.0f}%"
+            elif ev_rule > settings.max_plausible_ev:
+                reason = f"Ventaja sospechosa (más del {settings.max_plausible_ev * 100:.0f}%)"
+            else:
+                reason = "No pasó la revisión final del pick"
+            usable = settings.bookmaker_allowed(e.best_bookmaker) and settings.odds_min <= odds_val <= settings.odds_max
+            options.append((usable, ev_rule, p_rule, reason, e))
+        if not options:
             return None
-        in_range = [r for r in markets.rows if r.in_odds_range]
-        if not in_range:
-            return None
-        best = in_range[0]  # get_match_markets aplica el orden del modal
-        if best.expected_value < settings.min_pick_ev or best.ev_suspicious:
-            return None
-        e = evaluations_by_key.get((m_id, best.market, best.selection))
-        odds_val = float(best.odds)
+        usable, ev_rule, p_rule, reason, e = max(options, key=lambda o: (o[0], o[1]))
+        odds_val = float(e.best_odds)
         return MatchAnalysisSummary(
-            market=best.market,
-            selection=best.selection,
-            bookmaker=best.bookmaker,
+            market=e.market,
+            selection=e.selection,
+            bookmaker=e.best_bookmaker,
             odds=odds_val,
-            model_probability=float(best.model_probability),
-            implied_probability=float(best.implied_probability),
-            expected_value=float(best.expected_value),
-            validation=best.validation,
+            model_probability=p_rule,
+            implied_probability=1.0 / odds_val,
+            expected_value=ev_rule,
+            validation=e.validation or "SIN_VALIDAR",
             is_recommended=False,
-            confidence_label=confidence_label(float(best.expected_value), SkillEvidence(None, None, None)),
-            is_settled=e.settled_at is not None if e else False,
-            is_win=e.is_win if e else None,
-            profit_loss=(
-                ((odds_val - 1.0) if e.is_win else -1.0)
-                if e and e.is_win is not None else None
-            ),
+            eligible=False,
+            reason=reason,
+            confidence_label="BAJA",
+            is_settled=e.settled_at is not None,
+            is_win=e.is_win,
+            profit_loss=((odds_val - 1.0) if e.is_win else -1.0) if e.is_win is not None else None,
         )
 
     return [

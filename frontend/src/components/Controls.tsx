@@ -1,5 +1,5 @@
 import { DAYS, type DayOffset } from '../format'
-import type { ConfidenceLevel } from '../types'
+import type { CardSize, ConfidenceLevel } from '../types'
 
 function Segmented<T extends string | number | null>({ label, options, value, onChange, size = 'md' }: {
   label: string
@@ -18,7 +18,7 @@ function Segmented<T extends string | number | null>({ label, options, value, on
             type="button"
             aria-pressed={active}
             onClick={() => onChange(o.value)}
-            className={`rounded-xl text-sm whitespace-nowrap transition-colors ${size === 'md' ? 'min-h-11 min-w-20 px-4' : 'min-h-10 px-3.5'} ${
+            className={`rounded-xl text-sm whitespace-nowrap transition-colors ${size === 'md' ? 'min-h-11 min-w-20 px-4' : 'min-h-11 px-3.5'} ${
               active ? 'bg-fg font-semibold text-ink-950' : 'font-medium text-muted hover:text-fg'
             }`}
           >
@@ -43,4 +43,18 @@ const CONFIDENCE: { value: ConfidenceLevel | null; label: string }[] = [
 
 export function ConfidenceFilter({ value, onChange }: { value: ConfidenceLevel | null; onChange: (v: ConfidenceLevel | null) => void }) {
   return <Segmented label="Confianza" options={CONFIDENCE} value={value} onChange={onChange} size="sm" />
+}
+
+const CARD_SIZES: { value: CardSize; label: string }[] = [
+  { value: 'compacto', label: 'Compacto' },
+  { value: 'normal', label: 'Normal' },
+]
+
+export function CardSizeToggle({ value, onChange }: { value: CardSize; onChange: (v: CardSize) => void }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs font-medium text-faint">Tarjetas</span>
+      <Segmented label="Tamaño de las tarjetas" options={CARD_SIZES} value={value} onChange={onChange} size="sm" />
+    </div>
+  )
 }

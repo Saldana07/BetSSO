@@ -12,7 +12,7 @@ import {
   localDay,
 } from './api'
 import { ActionBar } from './components/ActionBar'
-import { ConfidenceFilter, DayTabs } from './components/Controls'
+import { CardSizeToggle, ConfidenceFilter, DayTabs } from './components/Controls'
 import { Icon } from './components/Icon'
 import { MatchDetail, type MatchRef } from './components/MatchDetail'
 import { CandidatesTable, MatchList } from './components/MatchList'
@@ -23,6 +23,7 @@ import { ColombiaCard, NbaDataCard, NbaPropsValidationCard, NbaSeasonCard, NbaVa
 import { MobileTopBar, Sidebar, type SectionMeta } from './components/Sidebar'
 import { CounterCard, KpiStrip } from './components/Stats'
 import type {
+  CardSize,
   ColombiaStatus,
   ConfidenceLevel,
   DailyCandidate,
@@ -98,6 +99,22 @@ function App() {
   const [modelVsMarket, setModelVsMarket] = useState<ModelVsMarketData | null>(null)
   const [selected, setSelected] = useState<Selected | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  // Tamaño de las tarjetas: preferencia de este navegador (compacto por defecto).
+  const [cardSize, setCardSize] = useState<CardSize>(() => {
+    try {
+      return localStorage.getItem('tamanoTarjetas') === 'normal' ? 'normal' : 'compacto'
+    } catch {
+      return 'compacto'
+    }
+  })
+  const changeCardSize = (v: CardSize) => {
+    setCardSize(v)
+    try {
+      localStorage.setItem('tamanoTarjetas', v)
+    } catch {
+      // Sin almacenamiento (modo privado): vale solo para esta visita.
+    }
+  }
 
   // Estable: los efectos de las acciones la usan (una función nueva en cada
   // render los relanzaría).
@@ -232,7 +249,10 @@ function App() {
                 <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">
                   {PICKS_HEADING[scope]} de {when}
                 </h2>
-                {scope === 'europa' && <ConfidenceFilter value={minConfidence} onChange={setMinConfidence} />}
+                <div className="flex flex-wrap items-center gap-3">
+                  {scope === 'europa' && <ConfidenceFilter value={minConfidence} onChange={setMinConfidence} />}
+                  <CardSizeToggle value={cardSize} onChange={changeCardSize} />
+                </div>
               </div>
 
               {dayOffset === 1 && (
@@ -298,14 +318,17 @@ function App() {
               )}
 
               {picksState.status === 'ready' && (
-                <div className="grid gap-5 xl:grid-cols-2">
+                <div className={`grid ${cardSize === 'compacto' ? 'gap-4 md:grid-cols-2 xl:grid-cols-3' : 'gap-5 xl:grid-cols-2'}`}>
                   {picksState.picks.map((pick, i) => (
-                    <div key={`${pick.match_id}-${pick.market}-${pick.selection}`} className={i === 0 ? 'xl:col-span-2' : ''}>
+                    <div
+                      key={`${pick.match_id}-${pick.market}-${pick.selection}`}
+                      className={cardSize === 'normal' && i === 0 ? 'xl:col-span-2' : ''}
+                    >
                       <PickTicket
                         pick={pick}
                         scope={scope}
                         rank={i + 1}
-                        variant={i === 0 ? 'hero' : 'compact'}
+                        variant={cardSize === 'normal' && i === 0 ? 'hero' : 'compact'}
                         onOpen={() => openPick(pick)}
                       />
                     </div>
@@ -314,7 +337,7 @@ function App() {
               )}
           </section>
 
-          <MatchList matches={matches} scope={scope} when={when} onOpen={openMatch} />
+          <MatchList matches={matches} scope={scope} when={when} size={cardSize} onOpen={openMatch} />
           <CandidatesTable candidates={otherCandidates} when={when} />
 
           <details className="group rounded-3xl border border-ink-600 bg-ink-900">

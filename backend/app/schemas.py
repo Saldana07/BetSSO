@@ -103,6 +103,10 @@ class MatchAnalysisSummary(BaseModel):
     is_win: bool | None = None
     profit_loss: float | None = None
     player: str | None = None
+    # False: no pasa los filtros de pick (se muestra como "mejor del mercado,
+    # sin ventaja suficiente"); `reason` dice por qué.
+    eligible: bool = True
+    reason: str | None = None
 
 
 class MatchSummary(BaseModel):
