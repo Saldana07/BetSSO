@@ -1,6 +1,13 @@
 import pytest
 
-from ml.value_betting.ev_kelly import closing_line_value, expected_value, is_safe_bet_candidate, kelly_criterion
+from ml.value_betting.ev_kelly import (
+    closing_line_value,
+    evaluate_bet,
+    expected_value,
+    implied_probability,
+    is_safe_bet_candidate,
+    kelly_criterion,
+)
 
 
 def test_closing_line_value():
@@ -16,14 +23,30 @@ def test_expected_value():
     assert expected_value(0.40, 2.0) == pytest.approx(-0.20)
 
 
-def test_kelly_nunca_negativo_y_capado():
+def test_proteccion_cuota_menor_o_igual_a_uno():
+    # Protección contra cuota <= 1
+    assert implied_probability(1.0) == 1.0
+    assert implied_probability(0.5) == 1.0
+    assert implied_probability(-1.0) == 1.0
+    assert kelly_criterion(0.60, 1.0) == 0.0
+    assert kelly_criterion(0.60, 0.9) == 0.0
+    bet = evaluate_bet(0.60, 1.0)
+    assert bet.implied_probability == 1.0
+    assert bet.kelly_fraction == 0.0
+
+
+def test_kelly_multiplier_y_max_stake_fraction():
     assert kelly_criterion(0.40, 2.0) == 0.0            # sin ventaja: no apostar
-    assert kelly_criterion(0.60, 2.0) == pytest.approx(0.20 * 0.25)  # Kelly completo 0.20, fraccionado 1/4
-    assert kelly_criterion(0.99, 1.01) <= 0.25          # nunca por encima del cap
+    # Kelly completo 0.20 * kelly_multiplier 0.25 = 0.05
+    assert kelly_criterion(0.60, 2.0, kelly_multiplier=0.25, max_stake_fraction=0.10) == pytest.approx(0.05)
+    # Capped a max_stake_fraction 0.03
+    assert kelly_criterion(0.60, 2.0, kelly_multiplier=0.25, max_stake_fraction=0.03) == pytest.approx(0.03)
+    # Compatibilidad con fraction_cap
+    assert kelly_criterion(0.60, 2.0, fraction_cap=0.25, max_stake_fraction=0.10) == pytest.approx(0.05)
 
 
 def ok(**kw):
-    base = dict(odds=1.7, expected_val=0.05, historical_skill=0.01)
+    base = dict(odds=1.7, expected_val=0.05, historical_skill=0.01, n_bets=150)
     base.update(kw)
     return is_safe_bet_candidate(**base)
 
@@ -50,7 +73,14 @@ def test_habilidad_no_accuracy():
     assert ok(historical_skill=-0.01) is False    # peor que la tasa base
 
 
-def test_mercado_sin_backtest_no_pasa_por_defecto():
-    # Cierra el hueco de la auditoría: antes None pasaba en silencio.
+def test_mercado_sin_backtest_o_pocas_apuestas():
+    # Exige n_bets >= MIN_BACKTEST_BETS (100) además de habilidad
     assert ok(historical_skill=None) is False
     assert ok(historical_skill=None, require_validation=False) is True
+    assert ok(n_bets=99) is False
+    assert ok(n_bets=100) is True
+    assert ok(n_bets=None) is False
+    # No pasar mercados que solo tengan backtest simulado
+    assert ok(is_simulated=True) is False
+    assert ok(is_simulated=True, require_validation=False) is True
+

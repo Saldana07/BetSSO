@@ -89,9 +89,64 @@ def scoreline_matrix(
     return matrix / matrix.sum()
 
 
-def market_probabilities(lambda_home: float, lambda_away: float) -> dict[str, float]:
+def adjust_scoreline_matrix(
+    matrix: np.ndarray,
+    p_home: float,
+    p_draw: float,
+    p_away: float,
+) -> np.ndarray:
+    """Reescala la matriz de marcadores por bloques (local i>j, empate i=j, visitante i<j)
+    para que la suma de cada bloque coincida exactamente con las probabilidades
+    del clasificador (p_home, p_draw, p_away).
+
+    Garantiza coherencia estricta entre mercados:
+    - P(AH -1.5 local) <= P(1X2 local)
+    - P(AH +1.5 local) >= P(doble oportunidad 1X)
+    - P(AH -0.5 local) == P(1X2 local)
+    - P(AH +0.5 local) == P(doble oportunidad 1X)
+    """
+    n = matrix.shape[0]
+    i_idx = np.arange(n)[:, None]
+    j_idx = np.arange(n)[None, :]
+
+    home_mask = i_idx > j_idx
+    draw_mask = i_idx == j_idx
+    away_mask = i_idx < j_idx
+
+    s_home = float(matrix[home_mask].sum())
+    s_draw = float(matrix[draw_mask].sum())
+    s_away = float(matrix[away_mask].sum())
+
+    adjusted = matrix.copy().astype(float)
+    if s_home > 0:
+        adjusted[home_mask] *= (p_home / s_home)
+    elif p_home == 0:
+        adjusted[home_mask] = 0.0
+
+    if s_draw > 0:
+        adjusted[draw_mask] *= (p_draw / s_draw)
+    elif p_draw == 0:
+        adjusted[draw_mask] = 0.0
+
+    if s_away > 0:
+        adjusted[away_mask] *= (p_away / s_away)
+    elif p_away == 0:
+        adjusted[away_mask] = 0.0
+
+    total = float(adjusted.sum())
+    if total > 0:
+        adjusted /= total
+    return adjusted
+
+
+def market_probabilities(
+    lambda_home: float,
+    lambda_away: float,
+    matrix: np.ndarray | None = None,
+) -> dict[str, float]:
     """Deriva probabilidades de mercado (1X2, Over/Under, BTTS) desde la matriz de marcadores."""
-    matrix = scoreline_matrix(lambda_home, lambda_away)
+    if matrix is None:
+        matrix = scoreline_matrix(lambda_home, lambda_away)
 
     p_home = float(np.sum(np.tril(matrix, -1)))
     p_draw = float(np.sum(np.diag(matrix)))
@@ -127,16 +182,34 @@ TEAM_TOTAL_LINES = (0.5, 1.5, 2.5)
 ASIAN_HANDICAP_LINES = (-2.5, -1.5, -0.5, 0.5, 1.5, 2.5)
 
 
-def extended_market_probabilities(lambda_home: float, lambda_away: float) -> dict[str, float]:
+def extended_market_probabilities(
+    lambda_home: float,
+    lambda_away: float,
+    classifier_1x2: tuple[float, float, float] | dict[str, float] | None = None,
+) -> dict[str, float]:
     """Todos los mercados de goles derivables de la matriz de marcadores:
     los básicos de market_probabilities() más líneas de total 0.5-4.5,
     totales por equipo, hándicap asiático y marcador exacto.
 
+    Si se proporciona `classifier_1x2`, la matriz de marcadores se reescala primero
+    por bloques (local/empate/visitante) para coincidir exactamente con el 1X2 del
+    clasificador, garantizando coherencia matemática global entre 1X2, Doble Oportunidad,
+    Hándicap Asiático, Over/Under y Marcador Exacto.
+
     Claves: OU_{línea}_{OVER|UNDER}, TEAM_OU_{HOME|AWAY}_{línea}_{OVER|UNDER},
     AH_{línea local}_{HOME|AWAY}, EXACT_SCORE_{h}-{a}.
     """
-    probs = market_probabilities(lambda_home, lambda_away)
     matrix = scoreline_matrix(lambda_home, lambda_away)
+    if classifier_1x2 is not None:
+        if isinstance(classifier_1x2, dict):
+            p_h = classifier_1x2.get("HOME", classifier_1x2.get("1X2_HOME", 0.333))
+            p_d = classifier_1x2.get("DRAW", classifier_1x2.get("1X2_DRAW", 0.333))
+            p_a = classifier_1x2.get("AWAY", classifier_1x2.get("1X2_AWAY", 0.334))
+        else:
+            p_h, p_d, p_a = classifier_1x2
+        matrix = adjust_scoreline_matrix(matrix, float(p_h), float(p_d), float(p_a))
+
+    probs = market_probabilities(lambda_home, lambda_away, matrix=matrix)
     n = matrix.shape[0]
     home_goals = np.arange(n)[:, None]
     away_goals = np.arange(n)[None, :]

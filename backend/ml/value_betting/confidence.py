@@ -32,6 +32,7 @@ class SkillEvidence:
     accuracy: float | None
     base_accuracy: float | None
     n_bets: int | None
+    is_simulated: bool = False
 
     @property
     def skill(self) -> float | None:
@@ -41,6 +42,8 @@ class SkillEvidence:
 
 
 def confidence_label(expected_value: float, evidence: SkillEvidence) -> str:
+    if evidence.is_simulated:
+        return "BAJA"
     skill = evidence.skill
     n = evidence.n_bets or 0
 

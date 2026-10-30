@@ -18,6 +18,7 @@ Flujo:
      no se borran ni se cambian (ml/value_betting/picks.py): ocupan su cupo.
 """
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -29,7 +30,7 @@ from jobs.market_evaluation import evaluate_match
 from ml.features.colombia import is_colombian
 from ml.features.count_stats import ALL_SPECS
 from ml.value_betting.blend import LiveWeights, load_live_weights
-from ml.value_betting.confidence import SkillEvidence
+from ml.value_betting.confidence import MIN_BACKTEST_BETS, SkillEvidence
 from ml.value_betting.picks import merge_with_issued
 
 settings = get_settings()
@@ -41,41 +42,99 @@ MARKETS = ["1X2", "DOUBLE_CHANCE", "OU_1.5", "OU_2.5", "BTTS"] + [
 ]
 
 
+def value_bet_evidence(rows: list[tuple[bool, float, float]], s=None) -> SkillEvidence | None:
+    """Habilidad con cuotas REALES: de las evaluaciones liquidadas de un mercado
+    (gano?, cuota, EV del modelo), solo las que el modelo habría apostado (EV
+    y cuota dentro de los límites de un pick). Habilidad = acierto - probabilidad
+    que pagaba la cuota: positiva si sus apuestas de valor ganan más de lo que
+    el precio supone. None con menos de MIN_BACKTEST_BETS apuestas.
+
+    Antes se usaban TODAS las evaluaciones del mercado, los dos lados (más de y
+    menos de): el acierto salía siempre 50% (33% en 1X2) y la "habilidad" era
+    menos el margen de la casa en todos los mercados. Eso bloqueó todos los
+    picks de Colombia desde el 27/10 y las tarjetas validadas de Europa."""
+    s = s or settings
+    bets = [(won, odds) for won, odds, ev in rows
+            if s.odds_min <= odds <= s.odds_max and s.min_pick_ev <= ev <= s.max_plausible_ev]
+    if len(bets) < MIN_BACKTEST_BETS:
+        return None
+    n = len(bets)
+    return SkillEvidence(
+        accuracy=round(sum(1 for won, _ in bets if won) / n, 4),
+        base_accuracy=round(sum(1.0 / odds for _, odds in bets) / n, 4),
+        n_bets=n,
+        is_simulated=False,
+    )
+
+
 def _skill_evidence(db: Session, market: str, model_version: str | None = None) -> SkillEvidence:
-    """Evidencia de habilidad del modelo en este mercado, del backtest más reciente."""
+    """Evidencia de habilidad del modelo en este mercado.
+    1. Con cuotas reales, si el modelo ya tiene MIN_BACKTEST_BETS apuestas de
+       valor liquidadas en ese mercado (value_bet_evidence).
+    2. Si no, la validación del backtest (backtest_results). Lo que solo tenga
+       backtest simulado de 538 queda is_simulated=True (y por ende SIN_VALIDAR).
+    """
+    ver = model_version or settings.model_version
+    settled = db.execute(
+        select(MarketEvaluation.is_win, MarketEvaluation.best_odds, MarketEvaluation.expected_value)
+        .where(
+            MarketEvaluation.model_version == ver,
+            MarketEvaluation.market == market,
+            MarketEvaluation.is_win.isnot(None),
+            MarketEvaluation.best_odds > 1.0,
+        )
+    ).all()
+    real = value_bet_evidence([(bool(w), float(o), float(ev)) for w, o, ev in settled])
+    if real is not None:
+        return real
+
+    # 2. Busca en backtest_results
     row = db.execute(
         select(BacktestResult)
         .where(
-            BacktestResult.model_version == (model_version or settings.model_version),
+            BacktestResult.model_version == ver,
             BacktestResult.market == market,
         )
         .order_by(BacktestResult.created_at.desc())
         .limit(1)
     ).scalar_one_or_none()
+
     if row is None:
-        return SkillEvidence(None, None, None)
+        return SkillEvidence(None, None, None, is_simulated=False)
+
+    is_538_sim = (row.season_start == "2016" and row.season_end == "2023") or "sim" in row.season_start.lower()
     return SkillEvidence(
         accuracy=float(row.accuracy) if row.accuracy is not None else None,
         base_accuracy=float(row.base_accuracy) if row.base_accuracy is not None else None,
         n_bets=row.n_bets,
+        is_simulated=is_538_sim,
     )
 
 
-def _todays_matches(db: Session, day: date | None = None) -> list[Match]:
-    """Partidos SCHEDULED del día (UTC); hoy por defecto. Con --date el job
-    genera los picks de mañana con las cuotas de hoy (se regeneran mañana
-    con las cuotas frescas: el borrado de abajo lo hace idempotente)."""
-    now = datetime.now(timezone.utc)
+def _day_bounds(day: date | None = None, tz: str | None = None) -> tuple[datetime, datetime]:
+    """[inicio, fin) del día pedido, en la zona horaria del usuario/sistema.
+    La BD guarda kickoffs en UTC; calcula los límites locales y los convierte a UTC.
+    """
+    try:
+        zone = ZoneInfo(tz) if tz else timezone.utc
+    except (ZoneInfoNotFoundError, ValueError):
+        zone = timezone.utc
     if day is None:
-        day = now.date()
-    today_start = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
-    today_end = today_start + timedelta(days=1)
+        day = datetime.now(zone).date()
+    start = datetime(day.year, day.month, day.day, tzinfo=zone).astimezone(timezone.utc)
+    return start, start + timedelta(days=1)
+
+
+def _todays_matches(db: Session, day: date | None = None) -> list[Match]:
+    """Partidos SCHEDULED del día en la zona horaria local (America/Bogota).
+    Evita que los partidos de las 19:00 en adelante salten al día UTC siguiente.
+    """
+    now = datetime.now(timezone.utc)
+    today_start, today_end = _day_bounds(day, tz=settings.local_timezone)
     stmt = select(Match).where(
         Match.kickoff_utc >= today_start,
         Match.kickoff_utc < today_end,
         Match.status == "SCHEDULED",
-        # Un partido ya empezado no admite apuesta pre-partido; y re-evaluarlo
-        # borraría sus evaluaciones con cuotas de antes del inicio.
         Match.kickoff_utc > now,
     )
     return list(db.execute(stmt).scalars().all())

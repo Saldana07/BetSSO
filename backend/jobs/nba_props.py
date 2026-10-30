@@ -242,6 +242,33 @@ def actual_value(row: NbaPlayerGame, stat: str) -> float:
     return float(sum(getattr(row, s.lower()) for s in COMBOS.get(stat, (stat,))))
 
 
+def closing_fair_odds(db: Session, p: NbaPrediction) -> float | None:
+    """Cuota JUSTA de cierre del pick: la línea de DraftKings (ESPN, gratis) al
+    cierre, en la misma línea y sin su margen. Sirve para el CLV de picks que
+    se tomaron en Betano: "¿pagaba más que lo que el mercado creía justo al
+    final?". Sin los dos lados en esa línea al cierre (o antes del salto), None."""
+    parsed = parse_props_market(p.market)
+    if parsed is None:
+        return None
+    pid, stat, line = parsed
+    base = select(NbaPropOdds).where(
+        NbaPropOdds.game_id == p.game_id, NbaPropOdds.player_id == pid, NbaPropOdds.stat == stat,
+        NbaPropOdds.line == line, NbaPropOdds.source == "ESPN", NbaPropOdds.bookmaker == "DraftKings")
+    for snapshot in ("CLOSE", "LIVE"):
+        q = base.where(NbaPropOdds.snapshot == snapshot)
+        if snapshot == "LIVE" and p.game is not None and p.game.tipoff_utc is not None:
+            q = q.where(NbaPropOdds.recorded_at <= p.game.tipoff_utc)
+        rows = db.execute(q.order_by(NbaPropOdds.recorded_at.desc())).scalars().all()
+        sides: dict[str, float] = {}
+        for r in rows:
+            sides.setdefault(r.side, float(r.odds_value))
+        if {"OVER", "UNDER"} <= set(sides):
+            fair, n = fair_probabilities("TOTAL_0.5", {"DraftKings": sides})
+            if n and fair.get(p.selection):
+                return round(1 / fair[p.selection], 3)
+    return None
+
+
 def settle_props(db: Session, now: datetime) -> str:
     """Con la estadística del jugador ya cargada. Si no jugó, la apuesta se
     anula (como en las casas): se marca liquidada sin ganar ni perder."""
@@ -271,8 +298,19 @@ def settle_props(db: Session, now: datetime) -> str:
                 r.profit_loss = (float(r.bookmaker_odds) - 1) if r.is_win else -1.0
                 settled += 1
                 wins += bool(r.is_win)
+    # Cierre para el CLV: también de picks ya liquidados que aún no lo tengan
+    # (ESPN publica el cierre al terminar; la importación del historial lo trae).
+    clv = 0
+    for pk in db.execute(select(NbaPrediction).where(
+            NbaPrediction.model_version == version, NbaPrediction.closing_odds.is_(None),
+            NbaPrediction.game_id.in_(finished))).scalars().all():
+        fair_close = closing_fair_odds(db, pk)
+        if fair_close:
+            pk.closing_odds, pk.closing_bookmaker = fair_close, "DraftKings (justa)"
+            clv += 1
     db.commit()
-    return f"{settled} picks de jugadores liquidados ({wins} ganados), {voids} anulados (no jugó)"
+    return (f"{settled} picks de jugadores liquidados ({wins} ganados), {voids} anulados (no jugó)"
+            f"{f'; cierre para el CLV de {clv}' if clv else ''}")
 
 
 def player_names(db: Session, ids: set[int]) -> dict[int, str]:

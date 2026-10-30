@@ -12,6 +12,8 @@ class ValueBet:
 
 
 def implied_probability(odds: float) -> float:
+    if odds <= 1.0:
+        return 1.0
     return 1.0 / odds
 
 
@@ -24,13 +26,26 @@ def expected_value(model_probability: float, odds: float) -> float:
     return (model_probability * odds) - 1.0
 
 
-def kelly_criterion(model_probability: float, odds: float, fraction_cap: float = 0.25) -> float:
-    """Kelly fraccional: f* = (bp - q) / b, capado a `fraction_cap` por gestión de riesgo.
+def kelly_criterion(
+    model_probability: float,
+    odds: float,
+    kelly_multiplier: float = 0.25,
+    max_stake_fraction: float = 0.05,
+    fraction_cap: float | None = None,
+) -> float:
+    """Kelly fraccional: f* = (bp - q) / b * kelly_multiplier, capado a `max_stake_fraction`
+    por gestión estricta de riesgo.
 
     b = odds - 1 (ganancia neta por unidad), p = prob modelo, q = 1 - p.
-    Se aplica Kelly fraccionado (ej. 1/4 Kelly) porque el Kelly completo es
-    demasiado agresivo dado el error de estimación del modelo.
+    Se renombra `fraction_cap` a `kelly_multiplier` (fracción del Kelly completo, ej. 0.25)
+    y `max_stake_fraction` actúa como el tope real de fracción de bankroll por apuesta (ej. 0.05).
     """
+    if fraction_cap is not None:
+        kelly_multiplier = fraction_cap
+
+    if odds <= 1.0:
+        return 0.0
+
     b = odds - 1.0
     p = model_probability
     q = 1.0 - p
@@ -38,8 +53,11 @@ def kelly_criterion(model_probability: float, odds: float, fraction_cap: float =
         return 0.0
 
     full_kelly = (b * p - q) / b
-    full_kelly = max(full_kelly, 0.0)  # nunca apostar con Kelly negativo (no hay edge)
-    return min(full_kelly, 1.0) * fraction_cap
+    if full_kelly <= 0:
+        return 0.0
+
+    stake = full_kelly * kelly_multiplier
+    return min(stake, max_stake_fraction)
 
 
 def closing_line_value(taken_odds: float, closing_odds: float) -> float:
@@ -53,16 +71,30 @@ def closing_line_value(taken_odds: float, closing_odds: float) -> float:
     pierda. Si el CLV medio es negativo, no hay ventaja aunque se acierten
     rachas.
     """
+    if closing_odds <= 0:
+        return 0.0
     return taken_odds / closing_odds - 1.0
 
 
-def evaluate_bet(model_probability: float, odds: float, fraction_cap: float = 0.25) -> ValueBet:
+def evaluate_bet(
+    model_probability: float,
+    odds: float,
+    kelly_multiplier: float = 0.25,
+    max_stake_fraction: float = 0.05,
+    fraction_cap: float | None = None,
+) -> ValueBet:
+    if fraction_cap is not None:
+        kelly_multiplier = fraction_cap
     return ValueBet(
         model_probability=model_probability,
         bookmaker_odds=odds,
         implied_probability=implied_probability(odds),
         expected_value=expected_value(model_probability, odds),
-        kelly_fraction=kelly_criterion(model_probability, odds, fraction_cap),
+        kelly_fraction=kelly_criterion(
+            model_probability, odds,
+            kelly_multiplier=kelly_multiplier,
+            max_stake_fraction=max_stake_fraction,
+        ),
     )
 
 
@@ -70,33 +102,19 @@ def is_safe_bet_candidate(
     odds: float,
     expected_val: float,
     historical_skill: float | None,
+    n_bets: int | None = None,
+    is_simulated: bool = False,
     odds_min: float = 1.50,
     odds_max: float = 2.00,
     min_ev: float = 0.0,
     min_historical_skill: float = 0.0,
+    min_backtest_bets: int = 100,
     max_ev: float | None = None,
     require_validation: bool = True,
 ) -> bool:
     """Filtro estricto para el pick del día: rango de cuota + EV positivo +
-    habilidad demostrada en el mercado + techo de EV plausible.
-
-    Habilidad, no accuracy. La versión anterior exigía `accuracy >= 0.55`, y
-    eso rechazaba córners 9.5 (accuracy 53%, pero +1.0 pts sobre su base) y
-    aceptaba córners 8.5 (60%, pero solo +0.6 pts): elegía la línea con MENOS
-    habilidad solo porque su tasa base era más alta. La accuracy cruda no es
-    comparable entre mercados; la habilidad (accuracy - base) sí.
-
-    `require_validation`: un mercado sin backtest no tiene habilidad conocida
-    y no debe generar picks. Antes `None` pasaba el filtro en silencio, justo
-    donde menos sabíamos.
-
-    El techo (`max_ev`) es contraintuitivo pero esencial: en un mercado
-    líquido, una ventaja real vive entre +2% y +8%. Si nuestro modelo dice
-    tener +30%, lo abrumadoramente probable es que el modelo esté mal
-    calibrado para ese partido (ej. sin historial de esos equipos, devuelve
-    la tasa base de la población) y no que la casa de apuestas haya cometido
-    un error gigante. Sin este techo, el ranking por EV selecciona justo los
-    partidos donde MÁS nos equivocamos.
+    habilidad demostrada en el mercado + muestra suficiente (n_bets >= MIN_BACKTEST_BETS)
+    + validación con cuotas reales (no mercado simulado) + techo de EV plausible.
     """
     if not (odds_min <= odds <= odds_max):
         return False
@@ -104,6 +122,16 @@ def is_safe_bet_candidate(
         return False
     if max_ev is not None and expected_val > max_ev:
         return False
-    if historical_skill is None:
-        return not require_validation
-    return historical_skill >= min_historical_skill
+
+    if require_validation:
+        if is_simulated:
+            return False
+        if historical_skill is None or historical_skill < min_historical_skill:
+            return False
+        if n_bets is None or n_bets < min_backtest_bets:
+            return False
+        return True
+    else:
+        if historical_skill is not None and historical_skill < min_historical_skill:
+            return False
+        return True

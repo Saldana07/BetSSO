@@ -194,8 +194,11 @@ def generate(db: Session, games: list[NbaGame], now: datetime, snapshot: str = "
         if not markets or g.id not in pred.index:
             continue
         expect = market_expectation(markets, sd_m, sd_t)
-        mu_m = blend(float(pred.at[g.id, "margin"]), expect["margin"], model["w_margin"])
-        mu_t = blend(float(pred.at[g.id, "total"]), expect["total"], model["w_total"])
+        # Lo que dice el modelo de ratings solo (sin la línea): es lo que se
+        # guarda en las evaluaciones, para que "Modelo contra la casa" lo mida.
+        raw_m, raw_t = float(pred.at[g.id, "margin"]), float(pred.at[g.id, "total"])
+        mu_m = blend(raw_m, expect["margin"], model["w_margin"])
+        mu_t = blend(raw_t, expect["total"], model["w_total"])
         for market, books in markets.items():
             line = market_line(market)
             if market != "ML" and (line is None or line == int(line)):
@@ -222,10 +225,16 @@ def generate(db: Session, games: list[NbaGame], now: datetime, snapshot: str = "
                 if p is None or not PROB_RANGE[0] <= p <= PROB_RANGE[1]:
                     continue
                 bet = evaluate_bet(p, o, settings.kelly_fraction_cap)
+                # La evaluación guarda la probabilidad del MODELO, no la que decide
+                # el pick: con w = 0 esa es la de las demás casas, y antes se guardaba
+                # esa, así que la prueba comparaba casas contra casas (hasta el 30/10).
+                p_model = probability(market, sel, raw_m, raw_t, sd_m, sd_t)
+                if p_model is None:
+                    p_model = p
                 db.add(NbaEvaluation(
-                    game_id=g.id, model_version=version, market=market, selection=sel, model_probability=p,
+                    game_id=g.id, model_version=version, market=market, selection=sel, model_probability=p_model,
                     market_fair_probability=fair.get(sel), n_bookmakers=n_books, best_odds=o, best_bookmaker=book,
-                    expected_value=bet.expected_value, validation="SIN_VALIDAR", evaluated_at=now,
+                    expected_value=p_model * o - 1, validation="SIN_VALIDAR", evaluated_at=now,
                 ))
                 n_eval += 1
                 # Solo líneas cercanas a lo que espera el mercado: las apartadas

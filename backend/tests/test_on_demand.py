@@ -135,8 +135,10 @@ def test_verificacion_automatica_espera_si_hay_otra_accion(sandbox, monkeypatch)
 
 
 def test_verificacion_automatica_trae_picks_y_mercados_con_toda_la_cuota():
-    fetch, settle = on_demand.steps_for("verificar_auto", date(2026, 9, 24))
-    assert fetch.args == ("--tiers", "1,2", "--reserve", "0") and settle.module == "jobs.settle_predictions"
+    picks, colombia, overlay, settle = on_demand.steps_for("verificar_auto", date(2026, 9, 24))
+    assert picks.args == ("--tiers", "1,2", "--reserve", "0")
+    assert colombia.args == ("--tiers", "3", "--reserve", "0", "--max", str(on_demand.COLOMBIA_STATS_PER_NIGHT))
+    assert overlay.args == ("--tiers", "4", "--reserve", "0") and settle.module == "jobs.settle_predictions"
 
 
 def test_candado(sandbox):

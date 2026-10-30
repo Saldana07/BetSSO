@@ -18,7 +18,8 @@ T_THRESHOLD = 2.0
 # Prefijo de mercado -> familia que se muestra.
 FAMILIES = {
     "CORNERS_OU": "CORNERS", "SHOTS_OU": "SHOTS", "SOT_OU": "SOT", "CARDS_OU": "CARDS", "FOULS_OU": "FOULS",
-    "1X2": "1X2", "BTTS": "BTTS", "OU": "GOALS_OU", "TEAM_OU": "GOALS_OU", "AH": "AH",
+    "1X2": "1X2", "DOUBLE_CHANCE": "DOUBLE_CHANCE", "EXACT_SCORE": "EXACT_SCORE",
+    "BTTS": "BTTS", "OU": "GOALS_OU", "TEAM_OU": "GOALS_OU", "AH": "AH",
     # NBA: ganador (con prórroga), hándicap de puntos y total de puntos.
     "ML": "ML", "SPREAD": "SPREAD", "TOTAL": "TOTAL",
     # NBA, líneas de jugadores: una familia por estadística.
@@ -30,6 +31,10 @@ FAMILIES = {
 def market_family(market: str) -> str:
     if market in FAMILIES:
         return FAMILIES[market]
+    if market.startswith("DOUBLE_CHANCE"):
+        return "DOUBLE_CHANCE"
+    if market.startswith("EXACT_SCORE"):
+        return "EXACT_SCORE"
     if market.startswith("TEAM_OU_"):
         return "GOALS_OU"
     if market.startswith("AH_"):

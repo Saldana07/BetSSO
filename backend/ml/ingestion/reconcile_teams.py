@@ -56,6 +56,20 @@ TEAM_ALIASES = {
     "sc braga": "braga",
     "leeds": "leeds united",
     "guadalajara chivas": "guadalajara",
+    "bayern munchen": "bayern munich",
+    "union berlin": "1. fc union berlin",
+    "monaco": "as monaco",
+    # Mismo club, otro nombre en la API (al 30/10 no se emparejaban y salían sin historial).
+    "tottenham": "tottenham hotspur",
+    "brighton": "brighton and hove albion",
+    "paris saint germain": "paris saint-germain",
+    "rennes": "stade rennes",
+    "fsv mainz 05": "mainz",
+    "fc schalke 04": "schalke 04",
+    "ipswich": "ipswich town",
+    "coventry": "coventry city",
+    "estac troyes": "troyes",
+    "sc paderborn 07": "sc paderborn",
     "u.n.a.m. - pumas": "pumas unam",
     "estoril": "estoril praia",
     # Equipos de copas europeas (aparecen vía Champions/Europa League)
@@ -165,6 +179,7 @@ def reconcile(apply_changes: bool = False) -> dict:
         # por nombre contra TODO el histórico y se prefiere la fila con más
         # partidos (su liga doméstica), que es la que carga el historial útil.
         stats["cup_teams_merged"] = _reconcile_unmapped_competitions(db, apply_changes, stats)
+        stats["duplicates_merged"] = _merge_duplicates_in_historical_leagues(db, apply_changes)
 
         if apply_changes:
             db.commit()
@@ -184,6 +199,34 @@ AMBIGUOUS_NAMES = {
 }
 
 
+# Países UEFA tal como los escribe API-Football: un club del histórico que solo
+# aparece en copas europeas (país "World") solo se cruza con equipos de aquí.
+UEFA_COUNTRIES = {
+    "England", "Scotland", "Wales", "Northern-Ireland", "Ireland", "Spain", "Italy", "Germany", "France",
+    "Portugal", "Netherlands", "Belgium", "Switzerland", "Austria", "Czech-Republic", "Slovakia", "Poland",
+    "Hungary", "Romania", "Bulgaria", "Serbia", "Croatia", "Slovenia", "Bosnia", "Montenegro", "Albania",
+    "Kosovo", "Macedonia", "North-Macedonia", "Greece", "Turkey", "Cyprus", "Israel", "Ukraine", "Belarus",
+    "Moldova", "Russia", "Georgia", "Armenia", "Azerbaijan", "Kazakhstan", "Denmark", "Sweden", "Norway",
+    "Finland", "Iceland", "Faroe-Islands", "Estonia", "Latvia", "Lithuania", "Luxembourg", "Malta", "Andorra",
+    "San-Marino", "Gibraltar", "Liechtenstein",
+}
+INTERNATIONAL = {"World", "Europe"}
+
+
+def same_country(canonical_league: League, live_country: str | None) -> bool:
+    """¿Puede el equipo de la API (liga de `live_country`) ser el club del
+    histórico? Sin esto se cruzaron homónimos de otros países: Aston Villa con
+    el de Antigua y Barbuda, Levante con uno de la 3ª griega, Santos con el de
+    Perú, River Plate con el de Aruba, Porto con uno de Brasil..."""
+    from ml.features.count_stats import competition_country
+    if live_country in INTERNATIONAL:
+        return True
+    home = competition_country(canonical_league.name, canonical_league.country)
+    if home and home not in INTERNATIONAL:
+        return live_country == home
+    return live_country in UEFA_COUNTRIES
+
+
 def _reconcile_unmapped_competitions(db, apply_changes: bool, stats: dict) -> int:
     from sqlalchemy import func as _f
 
@@ -197,6 +240,7 @@ def _reconcile_unmapped_competitions(db, apply_changes: bool, stats: dict) -> in
     ).all()
     for team, n in hist_rows:
         historical_by_key.setdefault(normalize(team.name), []).append((team, n))
+    leagues = {lg.id: lg for lg in db.execute(select(League)).scalars().all()}
 
     live_teams = db.execute(
         select(Team).join(League, Team.league_id == League.id)
@@ -216,6 +260,9 @@ def _reconcile_unmapped_competitions(db, apply_changes: bool, stats: dict) -> in
             continue
         canonical, n_matches = max(candidates, key=lambda c: c[1])
         if canonical.api_team_id is not None or n_matches == 0:
+            continue
+        live_league = leagues.get(live.league_id)
+        if not same_country(leagues[canonical.league_id], live_league.country if live_league else None):
             continue
         print(f"  [copa] '{live.name}' -> histórico '{canonical.name}' id={canonical.id} ({n_matches} partidos)")
         if not apply_changes:
@@ -237,6 +284,76 @@ def _reconcile_unmapped_competitions(db, apply_changes: bool, stats: dict) -> in
     return merged
 
 
+def _merge_duplicates_in_historical_leagues(db, apply_changes: bool) -> int:
+    """Tercera pasada: duplicados DENTRO de una liga del histórico.
+
+    Tras la primera reconciliación, la liga de API-Football se fusiona con la
+    del histórico (hereda su api_league_id), así que los equipos que la API
+    trae DESPUÉS nacen ya dentro de la liga del histórico, con el mismo nombre
+    que su fila de 538, y la primera pasada (que busca la liga de la API) ya no
+    los ve. Al 30/10 había 105: Dortmund, Milan, Napoli, Benfica, la MLS...
+    con 0-2 partidos, así que "sin historial": ni cuotas ni análisis.
+
+    Se fusiona cada fila con api_team_id en la fila de 538 del mismo nombre
+    (normalizado o por alias) y sin api_team_id: hereda sus partidos y el id."""
+    from ml.features.count_stats import competition_country
+
+    hist_leagues = db.execute(select(League).where(League.country == SOURCE_TAG)).scalars().all()
+    # Filas del histórico sin api_team_id, por país y nombre: un ascendido
+    # (Ipswich, Paderborn, Le Havre) aparece en la liga de primera pero su
+    # historial está en la de segunda del mismo país.
+    by_country: dict[tuple[str, str], list[Team]] = {}
+    for lg in hist_leagues:
+        country = competition_country(lg.name, lg.country)
+        if not country or country in INTERNATIONAL:
+            continue
+        for t in db.execute(select(Team).where(Team.league_id == lg.id, Team.api_team_id.is_(None))).scalars().all():
+            raw = normalize(t.name)
+            by_country.setdefault((country, TEAM_ALIASES.get(raw, raw)), []).append(t)
+    played: dict[int, int] = {}
+    for col in (Match.home_team_id, Match.away_team_id):
+        for tid, n in db.execute(select(col, func.count()).where(Match.status == "FINISHED").group_by(col)).all():
+            played[tid] = played.get(tid, 0) + n
+    merged = 0
+    for league in hist_leagues:
+        teams_here = db.execute(select(Team).where(Team.league_id == league.id)).scalars().all()
+        by_key: dict[str, list[Team]] = {}
+        for team in teams_here:
+            raw = normalize(team.name)
+            by_key.setdefault(TEAM_ALIASES.get(raw, raw), []).append(team)
+        pairs: list[tuple[Team, Team]] = []
+        for key, teams in by_key.items():
+            canonical = [t for t in teams if t.api_team_id is None]
+            live = [t for t in teams if t.api_team_id is not None]
+            if len(canonical) == 1 and len(live) == 1:
+                pairs.append((live[0], canonical[0]))
+            elif not canonical and len(live) == 1 and played.get(live[0].id, 0) < 10:
+                # Solo filas que trajo la API sin historial (un ascendido); dos
+                # filas del histórico del mismo club en dos divisiones no se tocan.
+                country = competition_country(league.name, league.country)
+                # El mismo club puede tener filas en varias divisiones del país
+                # (Ipswich en Championship y League One): la de más partidos.
+                elsewhere = [t for t in by_country.get((country, key), []) if t.api_team_id is None]
+                if elsewhere:
+                    pairs.append((live[0], max(elsewhere, key=lambda t: played.get(t.id, 0))))
+        for live, canonical in pairs:
+            print(f"  [duplicado] {league.name}: '{live.name}' (id={live.id}) -> histórico '{canonical.name}' id={canonical.id}")
+            merged += 1
+            if not apply_changes:
+                continue
+            for m in db.execute(select(Match).where(Match.home_team_id == live.id)).scalars().all():
+                m.home_team_id = canonical.id
+            for m in db.execute(select(Match).where(Match.away_team_id == live.id)).scalars().all():
+                m.away_team_id = canonical.id
+            api_id = live.api_team_id
+            live.api_team_id = None
+            db.flush()
+            canonical.api_team_id = api_id
+            db.delete(live)
+            db.flush()
+    return merged
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="Aplica los cambios (por defecto es dry-run)")
@@ -252,6 +369,7 @@ def main():
     print(f"Partidos repuntados:   {stats['matches_repointed']}")
     print(f"Equipos fusionados:    {stats['teams_merged']}  (heredan api_team_id: no se recrean en el próximo sync)")
     print(f"Equipos de copa fusionados: {stats.get('cup_teams_merged', 0)}  (competiciones no mapeadas, cruzados por nombre)")
+    print(f"Duplicados fusionados: {stats.get('duplicates_merged', 0)}  (equipos nuevos de la API dentro de una liga del histórico)")
 
 
 if __name__ == "__main__":

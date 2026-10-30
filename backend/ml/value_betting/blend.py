@@ -78,6 +78,10 @@ def _clip(w: float) -> float:
     return min(1.0, max(0.0, w))
 
 
+FAMILY_T_THRESHOLD = 2.5  # umbral más estricto contra falsos positivos por comparaciones múltiples
+SHRINKAGE_PRIOR_MATCHES = 30  # partidos virtuales de regularización bayesiana hacia el peso conjunto
+
+
 def live_weights(rows: list[EvaluationRow], fallback: "LiveWeights | None" = None) -> LiveWeights:
     pooled = estimate(rows)
     enough = pooled.n_matches >= MIN_MATCHES
@@ -95,8 +99,12 @@ def live_weights(rows: list[EvaluationRow], fallback: "LiveWeights | None" = Non
         own = estimate(fam_rows)
         if verdicts.get(family) == "CASA":
             out.by_family[family], out.source[family] = 0.0, "casa"
-        elif own.n_matches >= MIN_MATCHES and own.t is not None and abs(own.t) >= T_THRESHOLD:
-            out.by_family[family], out.source[family] = _clip(own.w), "propio"
+        elif own.n_matches >= MIN_MATCHES and own.t is not None and abs(own.t) >= FAMILY_T_THRESHOLD:
+            # Encoge el peso por familia hacia el peso conjunto cuando hay pocas muestras
+            # para evitar falsos positivos por comparaciones múltiples
+            shrinkage = own.n_matches / (own.n_matches + SHRINKAGE_PRIOR_MATCHES)
+            shrunk_w = _clip(shrinkage * own.w + (1.0 - shrinkage) * default)
+            out.by_family[family], out.source[family] = shrunk_w, "propio"
         else:
             out.by_family[family], out.source[family] = default, "conjunto"
     if fallback is not None and not enough:

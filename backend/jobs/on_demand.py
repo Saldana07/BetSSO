@@ -15,7 +15,7 @@ dejar registrado si se ganó o se perdió (ver app/api/actions.py).
   actualizar      resultados pendientes, partidos, cuotas y picks de hoy y mañana, y la NBA
   cuotas          cuotas de los partidos de las próximas 12 h y sus picks (1 por partido)
   verificar       resultado + estadísticas de los partidos con picks y liquidación
-  verificar_auto  lo mismo + los mercados evaluados, con lo que sobre antes de la renovación
+  verificar_auto  lo mismo + mercados evaluados + estadísticas de Colombia y de ligas atrasadas, con lo que sobre
   completar       medición modelo-vs-casa e historial, con lo que sobre (deja reserva)
   nba             apartado NBA: calendario, resultados, líneas de ESPN, picks y liquidación (gratis)
   nba_cuotas      lo mismo + cuotas de Betano/Pinnacle de la API de baloncesto (su propia cuota)
@@ -77,6 +77,7 @@ TITLES = {
     "nba_cuotas": "Cuotas Betano/Pinnacle (NBA)",
 }
 NBA_ACTIONS = ("nba", "nba_cuotas")
+COLOMBIA_STATS_PER_NIGHT = 40   # el resto de lo que sobre, al complemento del histórico europeo
 
 
 def _nba_steps(apisports: bool) -> list[Step]:
@@ -125,12 +126,19 @@ def steps_for(action: str, today: date) -> list[Step]:
             Step("Liquidando picks (y cuotas de cierre)", "jobs.settle_predictions"),
         ]
     if action == "verificar_auto":
-        # Lo que sobra de la cuota antes de que se renueve (se perdería): primero
-        # los partidos con picks, luego los de mercados evaluados ("Modelo
-        # contra la casa"), y se liquida todo.
+        # Lo que sobra de la cuota antes de que se renueve (se perdería), en este
+        # orden: partidos con picks y de mercados evaluados ("Modelo contra la
+        # casa"); hasta COLOMBIA_STATS_PER_NIGHT del historial colombiano (sin
+        # estadísticas el modelo de córners y tarjetas de Colombia no arranca: 0
+        # de 38 equipos listos al 30/10); y el resto, partidos recientes de las
+        # ligas cuyo archivo gratis está atrasado (Portugal, Bélgica, Escocia...).
         return [
             Step("Resultados de los partidos con picks y mercados evaluados", "jobs.fetch_match_data",
                  ("--tiers", "1,2", "--reserve", "0")),
+            Step("Estadísticas del historial colombiano", "jobs.fetch_match_data",
+                 ("--tiers", "3", "--reserve", "0", "--max", str(COLOMBIA_STATS_PER_NIGHT)), fatal=False),
+            Step("Partidos recientes de ligas con el archivo gratis atrasado", "jobs.fetch_match_data",
+                 ("--tiers", "4", "--reserve", "0"), fatal=False),
             Step("Liquidando picks y mercados (y cuotas de cierre)", "jobs.settle_predictions"),
         ]
     if action == "completar":

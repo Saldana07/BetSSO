@@ -10,7 +10,9 @@ class Settings(BaseSettings):
     api_football_key: str = ""
     odds_min: float = 1.50
     odds_max: float = 2.00
-    kelly_fraction_cap: float = 0.25       # Kelly fraccional (1/4 Kelly) por gestión de riesgo
+    kelly_multiplier: float = 0.25         # Fracción del Kelly completo (ej. 1/4 Kelly)
+    max_stake_fraction: float = 0.05       # Tope real de fracción de bankroll por apuesta (5%)
+    kelly_fraction_cap: float = 0.25       # Alias retrocompatible
     # Habilidad mínima (accuracy - tasa base) demostrada en backtest para que
     # un mercado genere picks. 0.0 = al menos no peor que apostar a ciegas.
     # Antes era accuracy cruda >= 0.55, que no es comparable entre mercados y

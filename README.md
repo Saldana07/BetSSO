@@ -1551,6 +1551,72 @@ el repaso solo rehace las evaluaciones y los candidatos, y los picks nuevos
 ocupan los cupos que queden, en partidos (y, en la NBA, jugadores) sin pick.
 Igual en fútbol, NBA equipos y NBA jugadores.
 
+## Revisión del 30/10: tres arreglos
+
+Tras un mes de picks (Colombia 47: +3.8 u; Europa 31: +2.0 u; NBA equipos 17:
++4.0 u; NBA jugadores 15: -3.1 u; todo dentro del ruido) se revisaron los
+cambios del 24 y 27/10:
+
+- **Habilidad con cuotas reales** ([generate_daily_pick.py](backend/jobs/generate_daily_pick.py),
+  `value_bet_evidence`): usaba todas las evaluaciones de un mercado, los dos
+  lados, así que el acierto era siempre 50% (33% en 1X2) y la "habilidad",
+  menos el margen de la casa. Bloqueó todos los picks de Colombia desde el
+  27/10 y las tarjetas validadas de Europa. Ahora cuenta solo las apuestas de
+  valor del modelo (EV y cuota de pick) y exige 100; hasta entonces, el
+  backtest sin fuga.
+- **Goles otra vez bloqueados en Europa** ([market_evaluation.py](backend/jobs/market_evaluation.py)):
+  se habían eximido de la validación, y en vivo la casa acierta más (t = 2.4,
+  305 partidos) y el backtest pierde (-4.8%). Colombia los mantiene. Además,
+  en Europa no hay pick en un mercado donde la prueba en vivo le da peso 0 al
+  modelo (1X2: la casa acierta más, t = 3.9), aunque un backtest lo valide.
+- **Picks solo en Betano y Bwin**: `ALLOWED_BOOKMAKERS` tenía DraftKings,
+  Caesars y ESPN BET (no operan en Colombia; 19 picks NBA salieron en
+  DraftKings). Esas casas siguen sirviendo de referencia de precio.
+
+Diseño del usuario (24/10, intencional): en "Picks" salen y cuentan todos los
+candidatos con ventaja positiva (uno por partido arriba, el resto en "Otros
+candidatos"); los recomendados tienen su propio contador aparte.
+
+## Revisión del 30/10, segunda parte: lo que quedaba pendiente
+
+- **NBA equipos, medida de verdad.** Con peso 0 las evaluaciones guardaban la
+  probabilidad de las demás casas, así que "Modelo contra la casa" comparaba
+  casas con casas. Ahora guardan la del modelo de ratings
+  ([nba_update.py](backend/jobs/nba_update.py)); las 6.944 ya guardadas se
+  recalcularon con su predicción de antes de cada partido. Resultado (71
+  partidos): totales empate (modelo 0.2229 vs casa 0.2282), hándicap empate,
+  ganador la casa (t = 2.2). Los picks no cambian (siguen por precio).
+- **CLV de las líneas de jugadores.** Se guarda como cierre la cuota justa de
+  DraftKings al cierre (ESPN, gratis) en la misma línea
+  ([nba_props.py](backend/jobs/nba_props.py), `closing_fair_odds`). Los picks
+  en Betano: 8 de 10 mejor que el cierre (~+2%); los 4 que salieron en
+  DraftKings, peor (-5% a -9%), y ya no salen.
+- **"Todos son Más de".** Betano solo publica "más de" en puntos de jugador
+  (10.893 líneas, ninguna "menos de") y en la API solo puntos y puntos +
+  asistencias: no es un sesgo del modelo.
+- **Equipos sin historial por duplicados** ([reconcile_teams.py](backend/ml/ingestion/reconcile_teams.py)).
+  Tras fusionar una liga de la API con la del histórico, los equipos que la API
+  trae después nacen en la liga del histórico con su mismo nombre y nadie los
+  unía: Dortmund, Milan, Napoli, Benfica, Tottenham, Brighton, PSG, la MLS...
+  con 0-2 partidos, "sin historial" (ni cuotas ni análisis). Nueva pasada que
+  los une (121 fusiones), alias para nombres distintos y ascendidos con su
+  historial de segunda (Le Havre, Paderborn, Coventry...). Además la pasada de
+  copas cruzaba homónimos de otros países (Aston Villa con el de Antigua,
+  Levante con uno de la 3ª griega, Santos, River Plate, Porto, Young Boys,
+  Flora): se separaron y ahora exige el mismo país. Resultado: los partidos de
+  las cinco grandes ligas de los próximos días pasan de ~14 a 26 de 27 con
+  historial.
+- **Lo que sobra de la cuota por la noche** (verificación de las 18:30): picks
+  y "Modelo contra la casa", luego hasta 40 partidos del historial colombiano
+  (para que arranque el modelo de córners y tarjetas: 0 de 38 equipos listos)
+  y el resto, partidos recientes de ligas con el archivo gratis atrasado
+  (Portugal desde el 31/08, Bélgica desde el 21/09: archive.org no tiene copias
+  nuevas y football-data está bloqueado en Colombia).
+- **Reentrenar los modelos de fútbol: no se aplica.** Con el entrenamiento en
+  tres tramos, sobre 16.685 partidos de 2024-26 con cuotas reales: 1X2 Brier
+  0.6134 vs 0.6140 actual (t = -1.6, ruido) pero log-loss peor (1.0423 vs
+  1.0374); más de 2.5 idéntico. La casa: 1.0009 y 0.5986. Siguen los del 18/09.
+
 ## Pendiente (próximos pasos)
 
 - **Backtest contra cuotas reales.** `Matches.csv` trae cuotas históricas de

@@ -32,12 +32,15 @@ Uso:
 """
 import argparse
 
+import json
+from pathlib import Path
+
 import joblib
 import numpy as np
 import pandas as pd
 
 from ml.backtesting.backtest import BacktestConfig, passes_production_gate, run_backtest
-from ml.training.train_classifier import HOLDOUT_SPLIT, DATE_COLUMN, FEATURE_COLUMNS, TARGET_COLUMN
+from ml.training.train_classifier import DATE_COLUMN, FEATURE_COLUMNS, TARGET_COLUMN
 
 OVERROUND = 1.06  # margen típico de casa de apuestas (~6%), aplicado sobre las prob. de 538
 
@@ -71,14 +74,26 @@ MARKET_SPECS = {
 def build_backtest_frame(features_path: str, model_dir: str, model_version: str, market: str) -> pd.DataFrame:
     spec = MARKET_SPECS[market]
 
+    metrics_path = Path(model_dir) / f"metrics_{model_version}.json"
+    test_start = None
+    if metrics_path.exists():
+        with open(metrics_path) as f:
+            metrics_data = json.load(f)
+            test_start = metrics_data.get("split_dates", {}).get("test_start")
+
     df = pd.read_parquet(features_path).sort_values(DATE_COLUMN).reset_index(drop=True)
     df = df.dropna(subset=["ext_prob_home", "ext_prob_draw", "ext_prob_away"]).reset_index(drop=True)
 
-    # Igual que en el entrenamiento: el último 15% cronológico es holdout,
-    # así que el backtest corre exclusivamente sobre datos que el modelo
-    # jamás vio durante el entrenamiento ni la calibración.
-    split_idx = int(len(df) * HOLDOUT_SPLIT)  # mismo corte que el entrenamiento
-    holdout = df.iloc[split_idx:].reset_index(drop=True)
+    # Filtrar por fecha exacta de corte del tramo test obtenida de metrics_<versión>.json.
+    # El modelo se entrenó con el 70% cronológico inicial y se calibró exclusivamente con el 15%
+    # de calibración. El 15% final (test_start en adelante) es estrictamente fuera de muestra
+    # para test y backtest, y no participó en el entrenamiento de árboles ni en la calibración.
+    if test_start is not None:
+        holdout = df[df[DATE_COLUMN] >= pd.Timestamp(test_start)].reset_index(drop=True)
+    else:
+        # Respaldo si no existe metrics JSON con split_dates
+        split_idx = int(len(df) * 0.85)
+        holdout = df.iloc[split_idx:].reset_index(drop=True)
 
     model = joblib.load(f"{model_dir}/classifier_{model_version}.joblib")
     encoder = joblib.load(f"{model_dir}/label_encoder_{model_version}.joblib")

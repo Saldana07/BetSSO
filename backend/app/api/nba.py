@@ -165,15 +165,15 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
             select(NbaEvaluation)
             .where(NbaEvaluation.game_id.in_(missing_ids), NbaEvaluation.model_version == version)
         ).scalars().all()
+        by_game_key: dict[str, tuple] = {}
         for e in evals:
-            cur = top_eval_by_game.get(e.game_id)
-            if cur is None:
+            in_range = settings.odds_min <= float(e.best_odds) <= settings.odds_max
+            has_ev = settings.min_pick_ev <= float(e.expected_value) <= settings.max_plausible_ev
+            e_key = (not (in_range and has_ev), not in_range, -float(e.expected_value))
+            cur_key = by_game_key.get(e.game_id)
+            if cur_key is None or e_key < cur_key:
+                by_game_key[e.game_id] = e_key
                 top_eval_by_game[e.game_id] = e
-            else:
-                e_key = (float(e.expected_value) < settings.min_pick_ev or float(e.expected_value) > settings.max_plausible_ev, -float(e.expected_value))
-                cur_key = (float(cur.expected_value) < settings.min_pick_ev or float(cur.expected_value) > settings.max_plausible_ev, -float(cur.expected_value))
-                if e_key < cur_key:
-                    top_eval_by_game[e.game_id] = e
 
     all_markets = [p.market for p in top_pred_by_game.values()] + [e.market for e in top_eval_by_game.values()]
     player_map = _names(db, all_markets)
@@ -258,7 +258,7 @@ def game_markets(match_id: int, kind: Kind = _KIND, db: Session = Depends(get_db
         is_pick=(e.market, e.selection) in picked,
         player=names.get(p[0]) if (p := parse_props_market(e.market)) and kind == "player" else None,
     ) for e in evals]
-    rows.sort(key=lambda r: (r.expected_value < settings.min_pick_ev or r.ev_suspicious, -r.expected_value))
+    rows.sort(key=lambda r: (not (r.in_odds_range and settings.min_pick_ev <= r.expected_value <= settings.max_plausible_ev), not r.in_odds_range, -r.expected_value))
     history = lambda team_id: db.execute(select(func.count(NbaGame.id)).where(  # noqa: E731
         NbaGame.status == "FINISHED", (NbaGame.home_team_id == team_id) | (NbaGame.away_team_id == team_id))).scalar_one()
     return MatchMarketsResponse(match_id=match_id, home_team=g.home_team.name, away_team=g.away_team.name,

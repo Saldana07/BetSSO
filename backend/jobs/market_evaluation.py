@@ -12,14 +12,24 @@ from datetime import datetime
 
 from app.core.config import Settings
 from app.models import Match, MarketEvaluation, Odds, Prediction
-from ml.value_betting.confidence import SkillEvidence
+from ml.value_betting.confidence import MIN_BACKTEST_BETS, SkillEvidence
 from ml.value_betting.blend import blended_probability
 from ml.value_betting.ev_kelly import evaluate_bet, is_safe_bet_candidate
 from ml.value_betting.market import fair_probabilities
 
 
-def validation_label(skill: float | None, settings: Settings) -> str:
-    if skill is None:
+def validation_label(
+    skill: float | None,
+    settings: Settings,
+    is_simulated: bool = False,
+    n_bets: int | None = None,
+) -> str:
+    """Etiqueta de validación: VALIDADO | SIN_VALIDAR | SIN_VENTAJA.
+    Los mercados con backtest únicamente simulado o con pocas muestras quedan SIN_VALIDAR.
+    """
+    if is_simulated or skill is None:
+        return "SIN_VALIDAR"
+    if n_bets is not None and n_bets < MIN_BACKTEST_BETS:
         return "SIN_VALIDAR"
     return "VALIDADO" if skill >= settings.min_historical_skill else "SIN_VENTAJA"
 
@@ -80,6 +90,9 @@ def evaluate_match(
     evaluations: list[MarketEvaluation] = []
     candidates: list[Prediction] = []
 
+    k_mult = getattr(settings, "kelly_multiplier", settings.kelly_fraction_cap)
+    max_stake = getattr(settings, "max_stake_fraction", 0.05)
+
     for market in markets:
         odds_rows = odds_for_market(market)
         if not odds_rows:
@@ -104,13 +117,13 @@ def evaluate_match(
             if model_prob is None:
                 continue
             odds = float(o.odds_value)
-            bet = evaluate_bet(model_prob, odds, settings.kelly_fraction_cap)
+            bet = evaluate_bet(model_prob, odds, kelly_multiplier=k_mult, max_stake_fraction=max_stake)
             if weight_for_market is None:
                 pick_prob, pick = model_prob, bet
             else:
                 reference = reference_probabilities(market, by_bookmaker, o.bookmaker, odds_for_market)
                 pick_prob = blended_probability(reference.get(selection), model_prob, weight_for_market(market))
-                pick = evaluate_bet(pick_prob, odds, settings.kelly_fraction_cap) if pick_prob is not None else None
+                pick = evaluate_bet(pick_prob, odds, kelly_multiplier=k_mult, max_stake_fraction=max_stake) if pick_prob is not None else None
 
             evaluations.append(MarketEvaluation(
                 match_id=match.id,
@@ -123,20 +136,36 @@ def evaluate_match(
                 best_odds=odds,
                 best_bookmaker=o.bookmaker,
                 expected_value=bet.expected_value,
-                validation=validation_label(evidence.skill, settings),
+                validation=validation_label(
+                    evidence.skill, settings,
+                    is_simulated=evidence.is_simulated,
+                    n_bets=evidence.n_bets,
+                ),
                 evaluated_at=now,
             ))
 
-            if pick is None or not is_safe_bet_candidate(
+            # Los goles (más/menos, ambos marcan) NO se eximen de la validación:
+            # en Europa la casa acierta más (t = 2.4 con 305 partidos al 30/10) y
+            # el backtest con cuotas reales pierde (-4.8%). Colombia no exige
+            # validación (require_validation=False): ahí siguen siendo picks.
+            needs_validation = require_validation
+            # Con validación (Europa), un pick tiene que apoyarse en el modelo: si
+            # la prueba en vivo le da peso 0 en ese mercado (la casa acierta más:
+            # 1X2, t = 3.9 al 30/10), un backtest a favor no basta. Se mide igual.
+            no_model_support = (needs_validation and weight_for_market is not None
+                                and weight_for_market(market) <= 0)
+            if pick is None or no_model_support or not is_safe_bet_candidate(
                 odds=odds,
                 expected_val=pick.expected_value,
                 historical_skill=evidence.skill,
+                n_bets=evidence.n_bets,
+                is_simulated=evidence.is_simulated,
                 odds_min=settings.odds_min,
                 odds_max=settings.odds_max,
                 min_ev=settings.min_pick_ev,
                 min_historical_skill=settings.min_historical_skill,
                 max_ev=settings.max_plausible_ev,
-                require_validation=require_validation,
+                require_validation=needs_validation,
             ):
                 continue
 

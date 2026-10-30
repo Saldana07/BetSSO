@@ -43,7 +43,9 @@ TARGET_COLUMN = "result"
 DATE_COLUMN = "match_date"
 
 
-HOLDOUT_SPLIT = 0.85  # fracción cronológica de entrenamiento; el resto es holdout (calibración + backtest)
+TRAIN_SPLIT = 0.70
+CALIBRATION_SPLIT = 0.15
+TEST_SPLIT = 0.15
 
 
 def load_dataset(path: str) -> pd.DataFrame:
@@ -52,11 +54,13 @@ def load_dataset(path: str) -> pd.DataFrame:
     return df
 
 
-def time_series_cv_train(df: pd.DataFrame, n_splits: int = 5) -> tuple[XGBClassifier, LabelEncoder, dict]:
-    """Entrena con validación temporal (walk-forward), NUNCA k-fold aleatorio.
-
-    Esto evita fuga de información del futuro hacia el pasado, algo crítico
-    en series temporales de partidos donde la forma evoluciona con el tiempo.
+def time_series_cv_train(
+    df: pd.DataFrame, n_splits: int = 5
+) -> tuple[XGBClassifier, LabelEncoder, dict]:
+    """Usa validación temporal (TimeSeriesSplit) sobre el tramo train ÚNICAMENTE
+    para elegir `n_estimators` óptimo (promedio de best_iteration de los folds).
+    Luego reentrena el modelo final con TODO el tramo train. NUNCA devuelve
+    el modelo del último fold.
     """
     X = df[FEATURE_COLUMNS].values
     encoder = LabelEncoder()
@@ -64,13 +68,13 @@ def time_series_cv_train(df: pd.DataFrame, n_splits: int = 5) -> tuple[XGBClassi
 
     tscv = TimeSeriesSplit(n_splits=n_splits)
     fold_metrics = []
-    model = None
+    best_iterations = []
 
     for fold, (train_idx, val_idx) in enumerate(tscv.split(X)):
         X_train, X_val = X[train_idx], X[val_idx]
         y_train, y_val = y[train_idx], y[val_idx]
 
-        model = XGBClassifier(
+        fold_model = XGBClassifier(
             n_estimators=300,
             max_depth=4,               # profundidad baja: reduce sobreajuste en datos ruidosos
             learning_rate=0.03,
@@ -82,34 +86,85 @@ def time_series_cv_train(df: pd.DataFrame, n_splits: int = 5) -> tuple[XGBClassi
             num_class=3,
             eval_metric="mlogloss",
             early_stopping_rounds=30,
-            random_state=42,           # reproducible: sin semilla, dos corridas iguales daban +0.1 y +2.8 pts de "habilidad"
+            random_state=42,
         )
-        model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
+        fold_model.fit(X_train, y_train, eval_set=[(X_val, y_val)], verbose=False)
 
-        preds_proba = model.predict_proba(X_val)
+        best_it = getattr(fold_model, "best_iteration", None)
+        if best_it is not None:
+            n_trees = best_it + 1
+        else:
+            n_trees = 300
+        best_iterations.append(n_trees)
+
+        preds_proba = fold_model.predict_proba(X_val)
         preds = np.argmax(preds_proba, axis=1)
 
         fold_metrics.append({
             "fold": fold,
-            "accuracy": accuracy_score(y_val, preds),
-            "log_loss": log_loss(y_val, preds_proba, labels=[0, 1, 2]),
+            "accuracy": float(accuracy_score(y_val, preds)),
+            "log_loss": float(log_loss(y_val, preds_proba, labels=[0, 1, 2])),
+            "best_iteration": int(best_it) if best_it is not None else 300,
+            "n_estimators": int(n_trees),
         })
 
-    return model, encoder, {"cv_folds": fold_metrics}
+    best_n_estimators = max(10, int(round(np.mean(best_iterations))))
+
+    # Reentrena el modelo final con TODO el tramo train usando el n_estimators promedio
+    final_model = XGBClassifier(
+        n_estimators=best_n_estimators,
+        max_depth=4,
+        learning_rate=0.03,
+        subsample=0.8,
+        colsample_bytree=0.8,
+        reg_alpha=0.5,
+        reg_lambda=1.5,
+        objective="multi:softprob",
+        num_class=3,
+        eval_metric="mlogloss",
+        random_state=42,
+    )
+    final_model.fit(X, y, verbose=False)
+
+    return final_model, encoder, {
+        "cv_folds": fold_metrics,
+        "best_n_estimators": best_n_estimators,
+    }
 
 
 def calibrate_probabilities(model: XGBClassifier, X_val: np.ndarray, y_val: np.ndarray) -> CalibratedClassifierCV:
-    """Calibración isotónica: las probabilidades crudas de XGBoost no siempre
-    son fiables como probabilidades reales; esto es esencial para que el
-    cálculo de EV/Kelly (que depende de probabilidades bien calibradas) sea válido.
-
-    `cv="prefit"` (el patrón clásico para calibrar un modelo ya entrenado sin
-    reentrenarlo) fue removido en versiones recientes de scikit-learn;
-    `FrozenEstimator` es el reemplazo oficial desde sklearn 1.6.
+    """Calibración isotónica sobre el tramo exclusivo de calibración.
+    `FrozenEstimator` es el reemplazo oficial de cv="prefit" desde sklearn 1.6.
     """
     calibrated = CalibratedClassifierCV(FrozenEstimator(model), method="isotonic")
     calibrated.fit(X_val, y_val)
     return calibrated
+
+
+def split_dataset_three_ways(df: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, dict]:
+    """Divide cronológicamente en TRES tramos:
+    - train: 70%
+    - calibración: 15%
+    - test / backtest: 15%
+    Devuelve (train_df, cal_df, test_df, split_dates).
+    """
+    n = len(df)
+    train_end = int(n * TRAIN_SPLIT)
+    cal_end = int(n * (TRAIN_SPLIT + CALIBRATION_SPLIT))
+
+    train_df = df.iloc[:train_end].copy().reset_index(drop=True)
+    cal_df = df.iloc[train_end:cal_end].copy().reset_index(drop=True)
+    test_df = df.iloc[cal_end:].copy().reset_index(drop=True)
+
+    split_dates = {
+        "train_start": str(train_df[DATE_COLUMN].min()),
+        "train_end": str(train_df[DATE_COLUMN].max()),
+        "cal_start": str(cal_df[DATE_COLUMN].min()),
+        "cal_end": str(cal_df[DATE_COLUMN].max()),
+        "test_start": str(test_df[DATE_COLUMN].min()),
+        "test_end": str(test_df[DATE_COLUMN].max()),
+    }
+    return train_df, cal_df, test_df, split_dates
 
 
 def main():
@@ -121,17 +176,23 @@ def main():
 
     df = load_dataset(args.features)
 
-    # Reserva el último 15% cronológico como holdout final para calibración +
-    # backtest ANTES del CV. Si el CV viera todo el dataset, su último fold
-    # usaría ese mismo tramo para el early stopping y la calibración se haría
-    # sobre datos que ya moldearon el modelo: probabilidades optimistas.
-    split_idx = int(len(df) * HOLDOUT_SPLIT)
-    train_df, holdout = df.iloc[:split_idx], df.iloc[split_idx:]
-    model, encoder, metrics = time_series_cv_train(train_df)
-    X_holdout = holdout[FEATURE_COLUMNS].values
-    y_holdout = encoder.transform(holdout[TARGET_COLUMN].values)
+    # 1. División cronológica en tres tramos sin fuga: train (70%), calibración (15%), test (15%)
+    train_df, cal_df, test_df, split_dates = split_dataset_three_ways(df)
 
-    calibrated_model = calibrate_probabilities(model, X_holdout, y_holdout)
+    # 2. CV temporal sobre train_df solo para elegir n_estimators, reentrenando con TODO train_df
+    model, encoder, metrics = time_series_cv_train(train_df)
+
+    # 3. Calibración isotónica ÚNICAMENTE con el tramo de calibración
+    X_cal = cal_df[FEATURE_COLUMNS].values
+    y_cal = encoder.transform(cal_df[TARGET_COLUMN].values)
+    calibrated_model = calibrate_probabilities(model, X_cal, y_cal)
+
+    metrics["split_dates"] = split_dates
+    metrics["split_sizes"] = {
+        "train": len(train_df),
+        "calibration": len(cal_df),
+        "test": len(test_df),
+    }
 
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -141,7 +202,10 @@ def main():
     with open(output_dir / f"metrics_{args.model_version}.json", "w") as f:
         json.dump(metrics, f, indent=2)
 
-    print(f"Modelo guardado en {output_dir}. CV folds: {metrics['cv_folds']}")
+    print(f"Modelo guardado en {output_dir}.")
+    print(f"Mejor n_estimators (media CV): {metrics['best_n_estimators']}")
+    print(f"Cortes de fechas: {split_dates}")
+    print(f"Tamaños: {metrics['split_sizes']}")
 
 
 if __name__ == "__main__":

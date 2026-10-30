@@ -37,6 +37,9 @@ from ml.features.replay import (  # noqa: F401 — re-exportados: ml/serving/pre
 )
 
 
+from sqlalchemy.orm import Session
+
+
 def _result_label(home_goals: int, away_goals: int) -> str:
     if home_goals > away_goals:
         return "H"
@@ -45,8 +48,11 @@ def _result_label(home_goals: int, away_goals: int) -> str:
     return "D"
 
 
-def build_dataset() -> pd.DataFrame:
-    db = SessionLocal()
+def build_dataset(db: Session | None = None) -> pd.DataFrame:
+    close_db = False
+    if db is None:
+        db = SessionLocal()
+        close_db = True
     try:
         matches = db.execute(
             select(Match)
@@ -59,7 +65,8 @@ def build_dataset() -> pd.DataFrame:
             .order_by(Match.kickoff_utc, Match.id)
         ).scalars().all()
     finally:
-        db.close()
+        if close_db:
+            db.close()
 
     replayer = FeatureReplayer()
     rows = []

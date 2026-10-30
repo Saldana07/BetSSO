@@ -64,7 +64,7 @@ def _odds(market, book, **prices):
             for s, o in prices.items()]
 
 
-def _evaluate(odds_by_market, probabilities, markets, w):
+def _evaluate(odds_by_market, probabilities, markets, w, require_validation=True):
     settings = Settings(allowed_bookmakers="Betano", odds_min=1.5, odds_max=2.1, min_pick_ev=0.02,
                         max_plausible_ev=0.2, min_historical_skill=0.0)
     return evaluate_match(
@@ -73,6 +73,7 @@ def _evaluate(odds_by_market, probabilities, markets, w):
         evidence_for_market=lambda m: SkillEvidence(0.6, 0.5, 1000),
         settings=settings, now=datetime.now(timezone.utc),
         weight_for_market=(lambda m: w) if w is not None else None,
+        require_validation=require_validation,
     )
 
 
@@ -110,7 +111,7 @@ def test_doble_oportunidad_se_mide_con_el_1x2():
     odds = {"DOUBLE_CHANCE": _odds("DOUBLE_CHANCE", "Betano", **{"1X": 1.60, "X2": 1.70, "12": 1.30}),
             "1X2": _odds("1X2", "Pinnacle", HOME=2.50, DRAW=3.40, AWAY=3.00)}
     probs = {"DOUBLE_CHANCE_1X": 0.66, "DOUBLE_CHANCE_X2": 0.60, "DOUBLE_CHANCE_12": 0.74}
-    res = _evaluate(odds, probs, ["DOUBLE_CHANCE"], 0.0)
+    res = _evaluate(odds, probs, ["DOUBLE_CHANCE"], 0.0, require_validation=False)
     pick = next(c for c in res.candidates if c.selection == "1X")
     inv = {"H": 1 / 2.5, "D": 1 / 3.4, "A": 1 / 3.0}
     fair_1x = (inv["H"] + inv["D"]) / sum(inv.values())
@@ -130,3 +131,58 @@ def test_colombia_sigue_al_modelo_tal_cual(monkeypatch):
     assert not europa.model_only and europa.default < 1
     apagado = blend.load_live_weights(None, Settings(colombia_model_only=False), settings.colombia_model_version)
     assert not apagado.model_only
+
+
+def test_habilidad_con_cuotas_reales_solo_cuenta_apuestas_de_valor():
+    """Mezclar los dos lados de un mercado da 50% de acierto y una "habilidad"
+    igual a menos el margen de la casa, siempre negativa: bloqueaba todo."""
+    from jobs.generate_daily_pick import value_bet_evidence
+    s = Settings(odds_min=1.5, odds_max=2.1, min_pick_ev=0.02, max_plausible_ev=0.2)
+    # 150 partidos: el lado con ventaja (EV +8% a 1.90) gana el 60%; el otro lado, sin ventaja.
+    rows = []
+    for i in range(150):
+        won = i % 5 < 3
+        rows += [(won, 1.90, 0.08), (not won, 1.90, -0.10)]
+    ev = value_bet_evidence(rows, s)
+    assert ev.n_bets == 150 and ev.skill == pytest.approx(0.60 - 1 / 1.90, abs=1e-3)   # positiva
+    assert value_bet_evidence(rows[:100], s) is None          # 50 apuestas de valor: poca muestra
+
+
+def test_goles_bloqueados_en_europa_y_permitidos_en_colombia():
+    odds = {"OU_2.5": _odds("OU_2.5", "Betano", OVER=2.00, UNDER=1.80)
+            + _odds("OU_2.5", "Pinnacle", OVER=1.95, UNDER=1.95)}
+    probs = {"OU_2.5_OVER": 0.60, "OU_2.5_UNDER": 0.40}
+    settings = Settings(allowed_bookmakers="Betano,Bwin", odds_min=1.5, odds_max=2.1, min_pick_ev=0.02,
+                        max_plausible_ev=0.2)
+    common = dict(match=SimpleNamespace(id=1), probabilities=probs, markets=["OU_2.5"],
+                  odds_for_market=lambda m: odds.get(m, []), settings=settings, now=datetime.now(timezone.utc),
+                  weight_for_market=lambda m: 1.0)
+    sin_backtest = lambda m: SkillEvidence(None, None, None)
+    europa = evaluate_match(evidence_for_market=sin_backtest, require_validation=True, **common)
+    colombia = evaluate_match(evidence_for_market=sin_backtest, require_validation=False, **common)
+    assert europa.evaluations and not europa.candidates        # se mide, pero no es pick
+    assert [c.selection for c in colombia.candidates] == ["OVER"]
+
+
+def test_el_pick_nunca_es_en_una_casa_no_permitida():
+    odds = {"CORNERS_OU_9.5": _odds("CORNERS_OU_9.5", "DraftKings", OVER=2.05, UNDER=1.80)
+            + _odds("CORNERS_OU_9.5", "Betano", OVER=1.98, UNDER=1.84)
+            + _odds("CORNERS_OU_9.5", "Pinnacle", OVER=1.92, UNDER=1.92)}
+    probs = {"CORNERS_OU_9.5_OVER": 0.58, "CORNERS_OU_9.5_UNDER": 0.42}
+    res = _evaluate(odds, probs, ["CORNERS_OU_9.5"], 1.0)
+    assert res.candidates and all(c.bookmaker == "Betano" for c in res.candidates)
+
+
+def test_europa_sin_pick_donde_la_casa_acierta_mas():
+    """Un backtest a favor no basta si en vivo el modelo pesa 0 (la casa acierta más)."""
+    odds = {"1X2": _odds("1X2", "Betano", HOME=2.10, DRAW=3.40, AWAY=3.60)
+            + _odds("1X2", "Pinnacle", HOME=2.30, DRAW=3.30, AWAY=3.40)}
+    probs = {"1X2_HOME": 0.60, "1X2_DRAW": 0.22, "1X2_AWAY": 0.18}
+    settings = Settings(allowed_bookmakers="Betano", odds_min=1.5, odds_max=2.2, min_pick_ev=0.02,
+                        max_plausible_ev=0.2, min_historical_skill=0.0)
+    validado = lambda m: SkillEvidence(0.59, 0.57, 489)
+    common = dict(match=SimpleNamespace(id=1), probabilities=probs, markets=["1X2"],
+                  odds_for_market=lambda m: odds.get(m, []), evidence_for_market=validado, settings=settings,
+                  now=datetime.now(timezone.utc))
+    assert not evaluate_match(weight_for_market=lambda m: 0.0, **common).candidates
+    assert evaluate_match(weight_for_market=lambda m: 0.5, **common).candidates   # con apoyo del modelo, sí
