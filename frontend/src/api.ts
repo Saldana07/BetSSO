@@ -6,6 +6,7 @@ import type {
   DailyCandidate,
   MatchMarkets,
   ColombiaStatus,
+  ComboDay,
   MatchSummary,
   ModelVsMarket,
   NbaStatus,
@@ -143,4 +144,9 @@ export async function launchAction(action: ActionName, auto = false): Promise<{ 
   const body = await res.json().catch(() => ({}))
   if (!res.ok) throw new ApiError(body.detail ?? `Error ${res.status}`, res.status)
   return body
+}
+
+/** Combinada recomendada del día (modelo de forma, apartado aparte). */
+export function getCombo(day?: string): Promise<ComboDay> {
+  return getJson<ComboDay>(withParams('/api/combos', { day, tz: LOCAL_TZ }))
 }

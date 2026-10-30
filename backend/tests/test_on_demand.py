@@ -23,9 +23,10 @@ def sandbox(tmp_path, monkeypatch):
 
 
 def test_verificar_solo_pide_partidos_con_picks_y_puede_usar_toda_la_cuota():
-    fetch, settle = on_demand.steps_for("verificar", date(2026, 9, 24))
+    fetch, settle, combo = on_demand.steps_for("verificar", date(2026, 9, 24))
     assert fetch.module == "jobs.fetch_match_data" and fetch.args == ("--tiers", "1", "--reserve", "0")
     assert settle.module == "jobs.settle_predictions"
+    assert combo.module == "jobs.combo_update" and combo.args == ("--settle",) and not combo.fatal
     assert request_budget(used=95, limit=100, daily_done=False, reserve=0) == 5
 
 
@@ -48,7 +49,9 @@ def test_la_actualizacion_del_dia_lo_hace_todo():
     first = on_demand.steps_for("actualizar", date(2026, 9, 24))[0]
     assert first.args == ("--tiers", "1")                      # sin --reserve 0: deja cuota para el resto
     assert modules.index("jobs.generate_daily_pick") < modules.index("jobs.nba_update")
-    assert on_demand.steps_for("actualizar", date(2026, 9, 24))[-1].args == ("--apisports",)
+    steps = on_demand.steps_for("actualizar", date(2026, 9, 24))
+    assert steps[-2].args == ("--apisports",)
+    assert steps[-1].module == "jobs.combo_update" and steps[-1].args == ()   # la combinada, al final y sin gastar
 
 
 def test_accion_desconocida():
@@ -135,7 +138,8 @@ def test_verificacion_automatica_espera_si_hay_otra_accion(sandbox, monkeypatch)
 
 
 def test_verificacion_automatica_trae_picks_y_mercados_con_toda_la_cuota():
-    picks, colombia, overlay, settle = on_demand.steps_for("verificar_auto", date(2026, 9, 24))
+    picks, colombia, overlay, settle, combo = on_demand.steps_for("verificar_auto", date(2026, 9, 24))
+    assert combo.args == ("--settle",)
     assert picks.args == ("--tiers", "1,2", "--reserve", "0")
     assert colombia.args == ("--tiers", "3", "--reserve", "0", "--max", str(on_demand.COLOMBIA_STATS_PER_NIGHT))
     assert overlay.args == ("--tiers", "4", "--reserve", "0") and settle.module == "jobs.settle_predictions"

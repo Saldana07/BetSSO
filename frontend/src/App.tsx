@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   ApiError,
   getColombiaStatus,
+  getCombo,
   getDailyCandidates,
   getMatchMarkets,
   getModelVsMarket,
@@ -12,6 +13,7 @@ import {
   localDay,
 } from './api'
 import { ActionBar } from './components/ActionBar'
+import { ComboView } from './components/ComboView'
 import { CardSizeToggle, ConfidenceFilter, DayTabs } from './components/Controls'
 import { Icon } from './components/Icon'
 import { MatchDetail, type MatchRef } from './components/MatchDetail'
@@ -83,6 +85,9 @@ function App() {
     const s = new URLSearchParams(window.location.search).get('seccion')
     return s === 'colombia' || s === 'nba' || s === 'nba_players' ? s : 'europa'
   })
+  // Combinada recomendada: apartado aparte (modelo de forma, contador propio).
+  const [comboView, setComboView] = useState(() => new URLSearchParams(window.location.search).get('seccion') === 'combinada')
+  const [comboCount, setComboCount] = useState<number | null>(null)
   const [colombiaStatus, setColombiaStatus] = useState<ColombiaStatus | null>(null)
   const [nbaStatus, setNbaStatus] = useState<NbaStatus | null>(null)
   const [minConfidence, setMinConfidence] = useState<ConfidenceLevel | null>(null)
@@ -166,8 +171,22 @@ function App() {
 
   }, [refreshKey, confidence, day, dayOffset, scope])
 
+  useEffect(() => {
+    getCombo()
+      .then((c) => setComboCount(c.performance.settled))
+      .catch(() => setComboCount(null))
+  }, [refreshKey])
+
+  const openCombo = () => {
+    setComboView(true)
+    const url = new URL(window.location.href)
+    url.searchParams.set('seccion', 'combinada')
+    window.history.replaceState(null, '', url)
+  }
+
   const changeScope = (next: Scope) => {
     setScope(next)
+    setComboView(false)
     const url = new URL(window.location.href)
     if (next === 'europa') url.searchParams.delete('seccion')
     else url.searchParams.set('seccion', next)
@@ -223,11 +242,27 @@ function App() {
 
   return (
     <div className="min-h-screen bg-ink-950 bg-dots text-fg lg:flex">
-      <Sidebar scope={scope} onScope={changeScope} meta={meta} status={actions.status} onReload={reload} />
+      <Sidebar
+        scope={scope}
+        onScope={changeScope}
+        meta={meta}
+        status={actions.status}
+        onReload={reload}
+        combo={comboView}
+        onCombo={openCombo}
+        comboMeta={comboCount != null ? { text: String(comboCount), mono: true } : null}
+      />
 
       <div className="min-w-0 flex-1">
-        <MobileTopBar scope={scope} onScope={changeScope} status={actions.status} onReload={reload} />
+        <MobileTopBar scope={scope} onScope={changeScope} status={actions.status} onReload={reload} combo={comboView} onCombo={openCombo} />
 
+        {comboView ? (
+          <main className="mx-auto flex max-w-[1240px] flex-col gap-7 px-4 py-6 sm:px-8 lg:px-11 lg:py-9">
+            <ComboView dayOffset={dayOffset} onDay={setDayOffset} refreshKey={refreshKey}>
+              <ActionBar scope={scope} actions={actions} />
+            </ComboView>
+          </main>
+        ) : (
         <main className="mx-auto flex max-w-[1240px] flex-col gap-7 px-4 py-6 sm:px-8 lg:px-11 lg:py-9">
           <header className="flex flex-wrap items-end justify-between gap-5">
             <div className="flex flex-col gap-1.5">
@@ -365,6 +400,7 @@ function App() {
             </div>
           </details>
         </main>
+        )}
       </div>
 
       {selected && <MatchDetail match={selected.match} pick={selected.pick} scope={scope} onClose={() => setSelected(null)} />}

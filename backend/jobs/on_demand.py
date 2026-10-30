@@ -78,6 +78,9 @@ TITLES = {
 }
 NBA_ACTIONS = ("nba", "nba_cuotas")
 COLOMBIA_STATS_PER_NIGHT = 40   # el resto de lo que sobre, al complemento del histórico europeo
+# Combinada recomendada (modelo de forma, apartado aparte): no gasta consultas.
+COMBO_STEP = Step("Combinada recomendada (liquidar y armar)", "jobs.combo_update", fatal=False)
+COMBO_SETTLE = Step("Liquidando la combinada", "jobs.combo_update", ("--settle",), fatal=False)
 
 
 def _nba_steps(apisports: bool) -> list[Step]:
@@ -117,6 +120,7 @@ def steps_for(action: str, today: date) -> list[Step]:
             Step("Generando los picks de hoy y mañana", "jobs.generate_daily_pick", ("--date", hoy, "--date", manana),
                  fatal=False),
             *_nba_steps(apisports=True),
+            COMBO_STEP,
         ]
     if action == "cuotas":
         return [Step("Cuotas de los próximos partidos y sus picks", "jobs.refresh_odds", ("--hours", f"{DEFAULT_HOURS:g}"))]
@@ -124,6 +128,7 @@ def steps_for(action: str, today: date) -> list[Step]:
         return [
             Step("Resultado y estadísticas de los partidos con picks", "jobs.fetch_match_data", ("--tiers", "1", "--reserve", "0")),
             Step("Liquidando picks (y cuotas de cierre)", "jobs.settle_predictions"),
+            COMBO_SETTLE,
         ]
     if action == "verificar_auto":
         # Lo que sobra de la cuota antes de que se renueve (se perdería), en este
@@ -140,6 +145,7 @@ def steps_for(action: str, today: date) -> list[Step]:
             Step("Partidos recientes de ligas con el archivo gratis atrasado", "jobs.fetch_match_data",
                  ("--tiers", "4", "--reserve", "0"), fatal=False),
             Step("Liquidando picks y mercados (y cuotas de cierre)", "jobs.settle_predictions"),
+            COMBO_SETTLE,
         ]
     if action == "completar":
         # Primero la medición modelo-vs-casa (la prueba que decide qué
@@ -153,7 +159,7 @@ def steps_for(action: str, today: date) -> list[Step]:
             Step("Liquidando lo que llegó", "jobs.settle_predictions"),
         ]
     if action in NBA_ACTIONS:
-        return _nba_steps(apisports=action == "nba_cuotas")
+        return [*_nba_steps(apisports=action == "nba_cuotas"), COMBO_STEP]
     raise ValueError(f"Acción desconocida: {action}")
 
 

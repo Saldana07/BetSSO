@@ -5,12 +5,15 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.actions import router as actions_router
 from app.api.actions import start_evening_verifier
+from app.api.combos import router as combos_router
 from app.api.nba import router as nba_router
 from app.api.predictions import router as predictions_router
+from jobs.combo_update import ensure_tables as ensure_combo_tables
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    ensure_combo_tables()   # tablas de la combinada (apartado aparte)
     # Verificación automática antes de que se renueve la cuota (ver actions.py).
     stop = start_evening_verifier()
     yield
@@ -30,6 +33,7 @@ app.add_middleware(
 app.include_router(predictions_router)
 app.include_router(actions_router)
 app.include_router(nba_router)
+app.include_router(combos_router)
 
 
 @app.get("/health")

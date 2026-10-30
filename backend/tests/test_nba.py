@@ -170,13 +170,14 @@ def test_acciones_nba(tmp_path, monkeypatch):
     monkeypatch.setattr(train, "PARAMS_PATH", params)
     monkeypatch.setattr(props, "PROPS_PATH", props_path)
     steps = on_demand.steps_for("nba", date(2026, 10, 25))
-    assert [s.module for s in steps] == ["ml.nba.import_history", "ml.nba.train", "ml.nba.props", "jobs.nba_update"]
+    assert [s.module for s in steps] == ["ml.nba.import_history", "ml.nba.train", "ml.nba.props", "jobs.nba_update",
+                                         "jobs.combo_update"]
     params.write_text("{}")
     props_path.write_text("{}")
     steps = on_demand.steps_for("nba", date(2026, 10, 25))
-    assert [s.module for s in steps] == ["ml.nba.import_history", "jobs.nba_update"]
-    assert "--apisports" not in steps[-1].args
-    assert on_demand.steps_for("nba_cuotas", date(2026, 10, 25))[-1].args == ("--apisports",)
+    assert [s.module for s in steps] == ["ml.nba.import_history", "jobs.nba_update", "jobs.combo_update"]
+    assert "--apisports" not in steps[-2].args
+    assert on_demand.steps_for("nba_cuotas", date(2026, 10, 25))[-2].args == ("--apisports",)
 
 
 def test_la_nba_va_en_la_actualizacion_del_dia(tmp_path, monkeypatch):
@@ -188,8 +189,8 @@ def test_la_nba_va_en_la_actualizacion_del_dia(tmp_path, monkeypatch):
     monkeypatch.setattr(train, "PARAMS_PATH", tmp_path / "params.json")
     monkeypatch.setattr(props, "PROPS_PATH", tmp_path / "props.json")
     steps = on_demand.steps_for("actualizar", date(2026, 10, 25))
-    assert [s.module for s in steps[-2:]] == ["ml.nba.import_history", "jobs.nba_update"]
-    assert steps[-1].args == ("--apisports",) and not steps[-1].fatal
+    assert [s.module for s in steps[-3:]] == ["ml.nba.import_history", "jobs.nba_update", "jobs.combo_update"]
+    assert steps[-2].args == ("--apisports",) and not steps[-2].fatal
     assert not hasattr(on_demand, "nba_update_due")
 
 

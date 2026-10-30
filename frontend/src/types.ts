@@ -375,3 +375,105 @@ export interface ActionEstimates {
 
 /** Tamaño de las tarjetas (picks y análisis), elegido por el usuario. */
 export type CardSize = 'compacto' | 'normal'
+
+// --- Combinada recomendada (modelo de forma reciente, apartado aparte) ----------
+
+export type ComboResult = 'WON' | 'LOST' | 'VOID'
+
+/** Actualidad de un equipo: últimos 5 (G/E/P) y cuánto rinde ahora frente a su historial. */
+export interface TeamForm {
+  last5: string
+  attack_trend: number
+  defense_trend: number
+}
+
+/** Lo que justificó la selección: en fútbol, la forma de los dos equipos; en
+ *  la NBA, la proyección del jugador y sus últimos 5 partidos. */
+export interface ComboForm {
+  expected_goals?: [number, number]
+  home?: TeamForm
+  away?: TeamForm
+  projection?: number
+  line?: number
+  last5?: number[]
+  over_last5?: number
+}
+
+export interface ComboLeg {
+  sport: 'FUTBOL' | 'NBA'
+  home_team: string
+  away_team: string
+  league: string
+  kickoff_utc: string
+  player_name?: string | null
+  market: string
+  selection: string
+  odds: number
+  probability: number
+  result?: ComboResult | null
+  form?: ComboForm | null
+}
+
+export interface Combo {
+  day: string
+  bookmaker: string
+  combined_odds: number
+  probability: number
+  expected_value: number
+  issued: boolean
+  result?: ComboResult | null
+  profit_loss?: number | null
+  legs: ComboLeg[]
+}
+
+export interface ComboRecord {
+  day: string
+  combined_odds: number
+  n_legs: number
+  result?: ComboResult | null
+  profit_loss?: number | null
+}
+
+export interface ComboPerformance {
+  issued: number
+  settled: number
+  won: number
+  lost: number
+  void: number
+  profit: number
+  roi: number | null
+  recent: ComboRecord[]
+}
+
+export interface BetSummary {
+  n: number
+  won?: number
+  roi?: number
+  t?: number | null
+  avg_odds?: number
+  avg_prob?: number
+}
+
+export interface FootballFormValidation {
+  params: { slow: number; fast: number; mix: number }
+  test_from: string
+  test_to: string
+  n_test_matches: number
+  quality: Record<'1x2' | 'ou25', { model: number; market: number; n: number }>
+  by_mix: Record<string, { logloss_1x2: number; logloss_ou25: number }>
+  average_odds: { singles: BetSummary; combos: BetSummary }
+  best_odds: { singles: BetSummary; combos: BetSummary }
+}
+
+export interface NbaFormValidation {
+  params: { hl_fast: number; hl_slow: number; mix: number }
+  closing_test: { n_lines: number; logloss_model?: number; logloss_market?: number; singles?: BetSummary; combos?: BetSummary; days?: number }
+  by_mix: Record<string, number>
+}
+
+export interface ComboDay {
+  day: string
+  combo: Combo | null
+  performance: ComboPerformance
+  validation: { football: FootballFormValidation | null; nba: NbaFormValidation | null }
+}

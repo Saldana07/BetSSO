@@ -49,12 +49,15 @@ export interface SectionMeta {
 
 /** Barra lateral (escritorio): apartados con su contador, consultas de hoy y
  *  el botón de recargar, que solo relee la base de datos. */
-export function Sidebar({ scope, onScope, meta, status, onReload }: {
+export function Sidebar({ scope, onScope, meta, status, onReload, combo, onCombo, comboMeta }: {
   scope: Scope
   onScope: (s: Scope) => void
   meta: Record<Scope, SectionMeta | null>
   status: ActionStatus | null
   onReload: () => void
+  combo: boolean
+  onCombo: () => void
+  comboMeta: SectionMeta | null
 }) {
   return (
     <aside className="sticky top-0 hidden h-screen w-66 shrink-0 flex-col gap-8 overflow-y-auto border-r border-ink-700 bg-ink-900 px-5 py-7 lg:flex">
@@ -63,7 +66,7 @@ export function Sidebar({ scope, onScope, meta, status, onReload }: {
       <nav aria-label="Apartados" className="flex flex-col gap-1.5">
         <span className="px-3 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-faint uppercase">Apartados</span>
         {SECTIONS.map((s) => {
-          const active = s.value === scope
+          const active = !combo && s.value === scope
           const m = meta[s.value]
           return (
             <button
@@ -85,6 +88,23 @@ export function Sidebar({ scope, onScope, meta, status, onReload }: {
             </button>
           )
         })}
+        <span className="mt-3 px-3 pb-1.5 text-[11px] font-semibold tracking-[0.12em] text-faint uppercase">Aparte</span>
+        <button
+          type="button"
+          onClick={onCombo}
+          aria-current={combo ? 'page' : undefined}
+          className={`flex min-h-12 items-center gap-3 rounded-xl px-3 text-left transition-colors ${
+            combo ? 'bg-ink-750 text-white shadow-[inset_0_0_0_1px_var(--color-ink-500)]' : 'text-fg-2 hover:bg-ink-850 hover:text-fg'
+          }`}
+        >
+          <Icon name="layers" />
+          <span className={`grow text-[15px] ${combo ? 'font-semibold' : 'font-medium'}`}>Combinada</span>
+          {combo ? (
+            <span className="size-2 rounded-full bg-gold" />
+          ) : (
+            comboMeta && <span className={`text-xs text-faint ${comboMeta.mono ? 'font-mono' : ''}`}>{comboMeta.text}</span>
+          )}
+        </button>
       </nav>
 
       <section aria-label="Consultas de hoy" className="flex flex-col gap-3.5 rounded-2xl border border-ink-600 bg-ink-850 p-4">
@@ -117,11 +137,13 @@ export function Sidebar({ scope, onScope, meta, status, onReload }: {
 }
 
 /** Barra superior (celular y tableta): marca, consultas del apartado y apartados. */
-export function MobileTopBar({ scope, onScope, status, onReload }: {
+export function MobileTopBar({ scope, onScope, status, onReload, combo, onCombo }: {
   scope: Scope
   onScope: (s: Scope) => void
   status: ActionStatus | null
   onReload: () => void
+  combo: boolean
+  onCombo: () => void
 }) {
   const q = status ? (isNba(scope) ? status.quota_basketball : status.quota) : null
   const left = q ? q.limit - q.used : 1
@@ -151,7 +173,7 @@ export function MobileTopBar({ scope, onScope, status, onReload }: {
       </div>
       <nav aria-label="Apartados" className="grid grid-cols-4 gap-1 rounded-2xl border border-ink-600 bg-ink-850 p-1">
         {SECTIONS.map((s) => {
-          const active = s.value === scope
+          const active = !combo && s.value === scope
           return (
             <button
               key={s.value}
@@ -164,6 +186,15 @@ export function MobileTopBar({ scope, onScope, status, onReload }: {
             </button>
           )
         })}
+        <button
+          type="button"
+          onClick={onCombo}
+          aria-current={combo ? 'page' : undefined}
+          className={`col-span-4 flex min-h-11 items-center justify-center gap-2 rounded-xl text-sm transition-colors ${combo ? 'bg-gold font-semibold text-ink-950' : 'font-medium text-muted hover:text-fg'}`}
+        >
+          <Icon name="layers" size={16} />
+          Combinada del día
+        </button>
       </nav>
     </div>
   )

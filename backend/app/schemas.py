@@ -1,4 +1,5 @@
-from datetime import datetime
+from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
@@ -257,3 +258,60 @@ class NbaStatus(BaseModel):
     validation: dict | None                 # models/nba/validation.json (ver ml/nba/train.py)
     props_validation: dict | None = None    # models/nba/props.json (ver ml/nba/props.py)
     props_coverage: dict | None = None      # líneas de jugadores históricas guardadas
+
+
+class ComboLegOut(BaseModel):
+    """Una selección de la combinada (partido de fútbol o línea de un jugador NBA)."""
+
+    sport: Literal["FUTBOL", "NBA"]
+    home_team: str
+    away_team: str
+    league: str
+    kickoff_utc: datetime
+    player_name: str | None = None
+    market: str
+    selection: str
+    odds: float
+    probability: float              # del modelo de forma
+    result: Literal["WON", "LOST", "VOID"] | None = None
+    form: dict | None = None        # la actualidad que la justificó (racha, tendencia, proyección)
+
+
+class ComboOut(BaseModel):
+    day: date
+    bookmaker: str
+    combined_odds: float
+    probability: float
+    expected_value: float
+    issued: bool                    # False: adelanto de mañana, se rehace
+    result: Literal["WON", "LOST", "VOID"] | None = None
+    profit_loss: float | None = None
+    legs: list[ComboLegOut]
+
+
+class ComboRecord(BaseModel):
+    day: date
+    combined_odds: float
+    n_legs: int
+    result: Literal["WON", "LOST", "VOID"] | None = None
+    profit_loss: float | None = None
+
+
+class ComboPerformance(BaseModel):
+    issued: int
+    settled: int
+    won: int
+    lost: int
+    void: int
+    profit: float                   # unidades (1 por combinada)
+    roi: float | None
+    recent: list[ComboRecord]
+
+
+class ComboDayResponse(BaseModel):
+    """Apartado "Combinada recomendada": modelo de forma, contador propio."""
+
+    day: date
+    combo: ComboOut | None
+    performance: ComboPerformance
+    validation: dict                # data/form/*_validation.json (prueba con el historial)

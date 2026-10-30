@@ -6,6 +6,7 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    JSON,
     Numeric,
     SmallInteger,
     String,
@@ -425,3 +426,60 @@ class NbaPropOdds(Base):
 
 NBA_TABLES = [NbaTeam.__table__, NbaGame.__table__, NbaOdds.__table__, NbaPrediction.__table__, NbaEvaluation.__table__,
               NbaPlayer.__table__, NbaPlayerGame.__table__, NbaPropOdds.__table__]
+
+
+# --- Combinada recomendada (modelo de forma reciente, apartado aparte) ----------------
+
+class ComboPick(Base):
+    """Combinada del día del modelo de forma (ml/form). Contador propio: no se
+    mezcla con los picks ni con las evaluaciones de los demás modelos.
+    `issued` = emitida (cuenta y no se rehace); sin emitir es el adelanto de
+    mañana, que se rehace en cada actualización."""
+    __tablename__ = "combo_picks"
+    __table_args__ = (UniqueConstraint("day", "model_version"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, index=True)   # día local (America/Bogota)
+    model_version: Mapped[str] = mapped_column(String(40))
+    bookmaker: Mapped[str] = mapped_column(String(60))
+    combined_odds: Mapped[float] = mapped_column(Numeric(8, 3))
+    probability: Mapped[float] = mapped_column(Numeric(6, 4))
+    expected_value: Mapped[float] = mapped_column(Numeric(8, 4))
+    issued: Mapped[bool] = mapped_column(Boolean, default=False)
+    generated_at: Mapped[datetime] = mapped_column(TZ)
+    settled_at: Mapped[datetime | None] = mapped_column(TZ)
+    result: Mapped[str | None] = mapped_column(String(6))          # WON | LOST | VOID
+    profit_loss: Mapped[float | None] = mapped_column(Numeric(8, 3))
+
+    legs: Mapped[list["ComboLeg"]] = relationship(
+        back_populates="combo", cascade="all, delete-orphan", order_by="ComboLeg.position")
+
+
+class ComboLeg(Base):
+    """Una selección de la combinada: un partido de fútbol o una línea de un
+    jugador de la NBA. `form` guarda la actualidad que la justificó."""
+    __tablename__ = "combo_legs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    combo_id: Mapped[int] = mapped_column(ForeignKey("combo_picks.id", ondelete="CASCADE"), index=True)
+    position: Mapped[int] = mapped_column(SmallInteger)
+    sport: Mapped[str] = mapped_column(String(10))                 # FUTBOL | NBA
+    match_id: Mapped[int | None] = mapped_column(ForeignKey("matches.id", ondelete="SET NULL"), index=True)
+    nba_game_id: Mapped[str | None] = mapped_column(ForeignKey("nba_games.id", ondelete="SET NULL"), index=True)
+    player_id: Mapped[int | None]
+    player_name: Mapped[str | None] = mapped_column(String(80))
+    home_team: Mapped[str] = mapped_column(String(120))
+    away_team: Mapped[str] = mapped_column(String(120))
+    league: Mapped[str] = mapped_column(String(120))
+    kickoff_utc: Mapped[datetime] = mapped_column(TZ)
+    market: Mapped[str] = mapped_column(String(30))
+    selection: Mapped[str] = mapped_column(String(20))
+    odds: Mapped[float] = mapped_column(Numeric(6, 3))
+    probability: Mapped[float] = mapped_column(Numeric(6, 4))
+    form: Mapped[dict | None] = mapped_column(JSON)
+    result: Mapped[str | None] = mapped_column(String(6))          # WON | LOST | VOID
+
+    combo: Mapped["ComboPick"] = relationship(back_populates="legs")
+
+
+COMBO_TABLES = [ComboPick.__table__, ComboLeg.__table__]
