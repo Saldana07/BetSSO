@@ -35,12 +35,16 @@ export function LikelyList({ day, scope, when, refreshKey }: {
   const now = Date.now()
 
   return (
-    <section aria-label={`Las más probables de ${when}`} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0 flex items-center gap-2 text-xs font-semibold tracking-[0.12em] text-faint uppercase">
-          <Icon name="check" size={14} />
+    <details className="group rounded-3xl border border-ink-600 bg-ink-900">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2.5 text-sm font-semibold text-fg-2">
+          <Icon name="chevronRight" size={18} className="text-faint transition-transform group-open:rotate-90" />
           Las más probables de {when}
-        </h2>
+        </span>
+        <span className="text-xs text-faint">{data.bets.length} {data.bets.length === 1 ? 'línea' : 'líneas'}</span>
+      </summary>
+      <section aria-label={`Las más probables de ${when}`} className="flex flex-col gap-3 px-4 pb-6 sm:px-6">
+      <div className="flex flex-col gap-1">
         <p className="m-0 text-sm text-muted">
           Lo que más probablemente se va a dar según las casas ({pct(data.min_probability)} o más, cuota desde{' '}
           {data.min_odds.toFixed(2)}, en tus casas). No pagan de más: aciertan seguido, pero apostarlas todas deja el margen de la casa en contra.
@@ -92,6 +96,7 @@ export function LikelyList({ day, scope, when, refreshKey }: {
           )
         })}
       </ul>
-    </section>
+      </section>
+    </details>
   )
 }

@@ -1,6 +1,6 @@
-import { useState, useMemo, type ReactNode } from 'react'
+import { useState, useMemo } from 'react'
 import { isNba } from '../format'
-import type { CardSize, DailyCandidate, LikelyOption, MatchAnalysisSummary, MatchSummary, Scope, Validation } from '../types'
+import type { CardSize, DailyCandidate, MatchAnalysisSummary, MatchSummary, Scope, Validation } from '../types'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { Icon, type IconName } from './Icon'
 import { formatMarket, formatSelection } from './MarketLabel'
@@ -124,55 +124,65 @@ function MiniMeter({ model, implied, nba, muted }: { model: number; implied: num
 // (según las casas, sin su margen) que pague al menos esta cuota.
 const LINE_MIN_ODDS = 1.3
 
-/** Línea más probable del partido, para revisar: su probabilidad y desde qué
- *  cuota sería rentable (1 ÷ probabilidad). */
-function ProbableBox({ o, teams, nba, boxClass, children }: {
-  o: LikelyOption
+interface LineData {
+  market: string
+  selection: string
+  player?: string | null
+  odds: number
+  bookmaker?: string | null
+  probability: number
+  is_win?: boolean | null
+}
+
+/** Una línea para revisar: su probabilidad (del mercado o del modelo) y desde
+ *  qué cuota sería rentable (1 ÷ probabilidad). */
+function LineBox({ title, line, teams, nba, boxClass, source }: {
+  title: string
+  line: LineData
   teams: { home: string; away: string }
   nba: boolean
   boxClass: string
-  children?: ReactNode
+  source: 'mercado' | 'modelo'
 }) {
-  const breakEven = 1 / o.probability
-  const accent = nba ? 'text-sky' : 'text-lime'
+  const fromModel = source === 'modelo'
+  const accent = fromModel ? 'text-gold' : nba ? 'text-sky' : 'text-lime'
   return (
-    <div className={`flex flex-col border border-ink-600 bg-ink-900/70 ${boxClass}`}>
+    <div className={`flex flex-col border bg-ink-900/70 ${fromModel ? 'border-dashed border-ink-500' : 'border-ink-600'} ${boxClass}`}>
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-gold uppercase">
-            <span aria-hidden="true" className="size-1.5 rotate-45 bg-gold" />
-            {o.player ? 'Línea de jugador más probable' : 'Línea más probable'}
+          <span className={`flex items-center gap-2 text-xs font-bold tracking-[0.12em] uppercase ${fromModel ? 'text-muted' : 'text-gold'}`}>
+            <span aria-hidden="true" className={`size-1.5 rotate-45 ${fromModel ? 'bg-muted' : 'bg-gold'}`} />
+            {title}
           </span>
-          {o.player && <span className="text-sm font-semibold text-fg-2">{o.player}</span>}
-          <p className="m-0 text-lg leading-tight font-extrabold tracking-tight text-fg">{formatSelection(o.market, o.selection, teams)}</p>
-          {!o.player && <span className="text-xs text-muted">{formatMarket(o.market)}</span>}
+          {line.player && <span className="text-sm font-semibold text-fg-2">{line.player}</span>}
+          <p className="m-0 text-lg leading-tight font-extrabold tracking-tight text-fg">{formatSelection(line.market, line.selection, teams)}</p>
+          {!line.player && <span className="text-xs text-muted">{formatMarket(line.market)}</span>}
         </div>
         <div className="flex shrink-0 flex-col items-end text-right">
           <span className="text-xs text-muted">Cuota</span>
-          <span className="font-mono text-2xl leading-tight font-bold text-fg">{o.odds.toFixed(2)}</span>
-          {o.bookmaker && <span className="text-xs text-muted">{o.bookmaker}</span>}
+          <span className="font-mono text-2xl leading-tight font-bold text-fg">{line.odds.toFixed(2)}</span>
+          {line.bookmaker && <span className="text-xs text-muted">{line.bookmaker}</span>}
         </div>
       </div>
       <div className="flex flex-col gap-2 border-t border-ink-700 pt-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <span className="text-xs text-muted">
-            Probabilidad de que se dé <span className={`font-mono text-base font-bold ${accent}`}>{pct(o.probability)}</span>
+            Probabilidad{fromModel ? ' (modelo)' : ''} <span className={`font-mono text-base font-bold ${accent}`}>{pct(line.probability)}</span>
           </span>
           <span className="font-mono text-xs text-muted">
-            rentable desde <span className="font-semibold text-fg">{breakEven.toFixed(2)}</span>
+            rentable desde <span className="font-semibold text-fg">{(1 / line.probability).toFixed(2)}</span>
           </span>
         </div>
-        <MiniMeter model={o.probability} implied={1 / o.odds} nba={nba} muted={false} />
+        <MiniMeter model={line.probability} implied={1 / line.odds} nba={nba} muted={fromModel} />
       </div>
-      {o.is_win != null && (
+      {line.is_win != null && (
         <span className={`flex items-center gap-1.5 self-start rounded-full border px-3 py-1 text-xs font-bold ${
-          o.is_win ? 'border-win/40 bg-win/10 text-win' : 'border-loss/40 bg-loss/10 text-loss'
+          line.is_win ? 'border-win/40 bg-win/10 text-win' : 'border-loss/40 bg-loss/10 text-loss'
         }`}>
-          <Icon name={o.is_win ? 'check' : 'x'} size={13} strokeWidth={2.4} />
-          {o.is_win ? 'Se dio' : 'No se dio'}
+          <Icon name={line.is_win ? 'check' : 'x'} size={13} strokeWidth={2.4} />
+          {line.is_win ? 'Se dio' : 'No se dio'}
         </span>
       )}
-      {children}
     </div>
   )
 }
@@ -477,22 +487,15 @@ export function MatchList({
                   </h4>
                 )}
 
-                {!isRec && !hasAdvantage && likelyLine ? (
-                  <ProbableBox o={likelyLine} teams={teams} nba={isNbaScope} boxClass={sz.box}>
-                    {ana?.model_view && (
-                      <div className="flex flex-col gap-0.5 rounded-lg border border-dashed border-ink-500 px-3 py-2 text-xs text-muted">
-                        <span className="font-semibold tracking-wide uppercase">Según el modelo solo · sin validar</span>
-                        <span className="text-sm text-fg-2">
-                          {ana.model_view.player && `${ana.model_view.player} · `}
-                          {formatSelection(ana.model_view.market, ana.model_view.selection, teams)}
-                          <span className="font-mono">
-                            {' '}· {ana.model_view.odds.toFixed(2)}
-                            {ana.model_view.bookmaker ? ` ${ana.model_view.bookmaker}` : ''} · modelo {pct(ana.model_view.probability)}
-                          </span>
-                        </span>
-                      </div>
+                {!isRec && !hasAdvantage && (likelyLine || ana?.model_view) ? (
+                  <div className="flex flex-col gap-2">
+                    {likelyLine && (
+                      <LineBox title="Más probable según el mercado" line={likelyLine} teams={teams} nba={isNbaScope} boxClass={sz.box} source="mercado" />
                     )}
-                  </ProbableBox>
+                    {ana?.model_view && (
+                      <LineBox title="Más probable según el modelo" line={ana.model_view} teams={teams} nba={isNbaScope} boxClass={sz.box} source="modelo" />
+                    )}
+                  </div>
                 ) : ana ? (
                   <div className={`flex flex-col border border-ink-600 bg-ink-900/70 ${sz.box}`}>
                     {dense ? (

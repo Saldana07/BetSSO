@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.predictions import _CONFIDENCE_RANK, _DAY_QUERY, _TZ_QUERY, ConfidenceLevel, _day_bounds
+from app.api.predictions import _CONFIDENCE_RANK, _DAY_QUERY, _TZ_QUERY, MODEL_LINE_MIN_ODDS, ConfidenceLevel, _day_bounds
 from app.core.config import Settings, get_settings
 from app.database import get_db
 from app.models import NbaEvaluation, NbaGame, NbaOdds, NbaPlayerGame, NbaPrediction
@@ -194,9 +194,9 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
         # tarjetas que el sistema no recomendaría.
         by_game_key: dict[str, tuple] = {}
         for e in evals:
-            if (settings.bookmaker_allowed(e.best_bookmaker) and settings.odds_min <= float(e.best_odds) <= settings.odds_max
-                    and (e.game_id not in model_top or float(e.model_probability) * float(e.best_odds)
-                         > float(model_top[e.game_id].model_probability) * float(model_top[e.game_id].best_odds))):
+            if (settings.bookmaker_allowed(e.best_bookmaker) and float(e.best_odds) >= MODEL_LINE_MIN_ODDS
+                    and (e.game_id not in model_top
+                         or float(e.model_probability) > float(model_top[e.game_id].model_probability))):
                 model_top[e.game_id] = e
             rule = _rule(e)
             if rule is None or not settings.bookmaker_allowed(e.best_bookmaker):

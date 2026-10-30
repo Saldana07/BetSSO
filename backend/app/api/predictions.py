@@ -72,6 +72,8 @@ def _version(scope: str, settings: Settings) -> str:
     return settings.colombia_model_version if scope == "colombia" else settings.model_version
 
 
+MODEL_LINE_MIN_ODDS = 1.30   # igual que la línea más probable del mercado en las tarjetas
+
 _DAY_QUERY = Query(default=None, description="Día a consultar (YYYY-MM-DD) en la zona `tz`. Por defecto hoy.")
 _TZ_QUERY = Query(default=None, description="Zona horaria IANA del usuario, ej. America/Bogota. Por defecto UTC.")
 
@@ -440,10 +442,11 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             return None
         usable, ev_rule, p_rule, reason, e = max(options, key=lambda o: (o[0], o[1]))
         odds_val = float(e.best_odds)
-        # La línea que prefiere el modelo solo (en tus casas y en rango), para revisar.
+        # La línea más probable según el modelo solo (en tus casas, cuota desde
+        # MODEL_LINE_MIN_ODDS), para ponerla al lado de la del mercado.
         mine = [x for x in evals_by_match.get(m_id, []) if settings.bookmaker_allowed(x.best_bookmaker)
-                and settings.odds_min <= float(x.best_odds) <= settings.odds_max]
-        top = max(mine, key=lambda x: float(x.model_probability) * float(x.best_odds), default=None)
+                and float(x.best_odds) >= MODEL_LINE_MIN_ODDS]
+        top = max(mine, key=lambda x: (float(x.model_probability), float(x.best_odds)), default=None)
         model_view = ModelView(
             market=top.market, selection=top.selection, bookmaker=top.best_bookmaker, odds=float(top.best_odds),
             probability=float(top.model_probability),

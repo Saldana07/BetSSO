@@ -108,8 +108,8 @@ class MatchAnalysisSummary(BaseModel):
     # sin ventaja suficiente"); `reason` dice por qué.
     eligible: bool = True
     reason: str | None = None
-    # Lo que prefiere el modelo SOLO (sin validar, para revisar a mano): en lo
-    # jugado, apostar todo su "+EV" perdió (fútbol −1.4 %, NBA −8 % al 30/10).
+    # La línea más probable según el modelo SOLO (sin validar, para revisar a
+    # mano junto a la del mercado; en lo jugado el mercado acierta mejor).
     model_view: "ModelView | None" = None
 
 

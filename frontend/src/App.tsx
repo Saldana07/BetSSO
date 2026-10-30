@@ -373,11 +373,11 @@ function App() {
               )}
           </section>
 
+          <MatchList matches={matches} scope={scope} when={when} size={cardSize} onOpen={openMatch} />
+          <CandidatesTable candidates={otherCandidates} when={when} />
           {(scope === 'europa' || scope === 'colombia') && (
             <LikelyList day={day} scope={scope} when={when} refreshKey={refreshKey} />
           )}
-          <MatchList matches={matches} scope={scope} when={when} size={cardSize} onOpen={openMatch} />
-          <CandidatesTable candidates={otherCandidates} when={when} />
 
           <details className="group rounded-3xl border border-ink-600 bg-ink-900">
             <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 px-6 py-4 [&::-webkit-details-marker]:hidden">
