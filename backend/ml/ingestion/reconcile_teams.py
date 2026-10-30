@@ -22,6 +22,7 @@ Uso:
     python -m ml.ingestion.reconcile_teams --apply       # aplica los cambios
 """
 import argparse
+import re
 import unicodedata
 
 from sqlalchemy import func, or_, select
@@ -79,6 +80,13 @@ TEAM_ALIASES = {
     "nec nijmegen": "nec",
     "plzen": "viktoria plzen",
     "union st. gilloise": "union saint gilloise",
+    # Segundas divisiones (al 30/10 salían "sin historial" y no se pedían sus cuotas).
+    "wolves": "wolverhampton",
+    "qpr": "queens park rangers",
+    "hertha bsc": "hertha berlin",
+    "west brom": "west bromwich albion",
+    "sheffield utd": "sheffield united",
+    "sheffield wed": "sheffield wednesday",
 }
 
 
@@ -180,6 +188,7 @@ def reconcile(apply_changes: bool = False) -> dict:
         # partidos (su liga doméstica), que es la que carga el historial útil.
         stats["cup_teams_merged"] = _reconcile_unmapped_competitions(db, apply_changes, stats)
         stats["duplicates_merged"] = _merge_duplicates_in_historical_leagues(db, apply_changes)
+        stats["country_merged"] = _merge_live_teams_by_country(db, apply_changes)
 
         if apply_changes:
             db.commit()
@@ -196,6 +205,9 @@ AMBIGUOUS_NAMES = {
     "nacional", "olimpia", "independiente", "universitario", "sporting", "athletic",
     "national", "liverpool", "barcelona", "everton", "arsenal", "america", "atletico",
     "juventud", "real", "deportivo", "union", "racing", "estudiantes", "san lorenzo", "platense",
+    # Otro club con nombre que solo se amplía: San Diego FC (MLS 2025) no es el
+    # San Diego Loyal; el Central Córdoba de la Primera C es el de Rosario.
+    "san diego", "central cordoba",
 }
 
 
@@ -354,6 +366,84 @@ def _merge_duplicates_in_historical_leagues(db, apply_changes: bool) -> int:
     return merged
 
 
+# Filiales, juveniles y femeninos: nunca se unen al club mayor.
+_NOT_FIRST_TEAM = re.compile(r"\b(u\d{2}|w|ii|iii|b|women|reserves?|youth)$")
+
+
+def _match_name(key: str, candidates: dict[str, list[Team]]) -> list[Team]:
+    """Filas del histórico del mismo club: nombre igual (o alias) o, si no, un
+    único nombre que solo amplía el de la API ("derby" -> "derby county")."""
+    if key in candidates:
+        return candidates[key]
+    longer = [name for name in candidates if name.startswith(key + " ")]
+    return candidates[longer[0]] if len(longer) == 1 and key not in AMBIGUOUS_NAMES else []
+
+
+def _merge_live_teams_by_country(db, apply_changes: bool) -> int:
+    """Cuarta pasada: equipos de la API SIN historial (menos de 10 partidos) en
+    cualquier liga del país, unidos a la fila del histórico del mismo club.
+
+    Las pasadas anteriores solo miran las primeras divisiones mapeadas y la
+    liga de 538 equivalente. Al 30/10, en Championship, League One, 2.
+    Bundesliga, Serie B... la API traía "Wolves", "QPR", "Derby", "Hertha BSC"
+    con 0-1 partidos mientras su historial estaba en otra fila: sync_odds ni
+    pedía sus cuotas (156 partidos de ligas grandes en 40 h, 15 con cuotas).
+    Si el club tiene filas en varias divisiones, la del partido más reciente."""
+    from ml.features.count_stats import competition_country
+
+    played: dict[int, int] = {}
+    last: dict[int, object] = {}
+    for col in (Match.home_team_id, Match.away_team_id):
+        for tid, n, mx in db.execute(select(col, func.count(), func.max(Match.kickoff_utc))
+                                     .where(Match.status == "FINISHED").group_by(col)).all():
+            played[tid] = played.get(tid, 0) + n
+            last[tid] = max(last.get(tid, mx), mx)
+    hist: dict[str, dict[str, list[Team]]] = {}
+    for lg in db.execute(select(League).where(League.country == SOURCE_TAG)).scalars().all():
+        country = competition_country(lg.name, lg.country)
+        if not country or country in INTERNATIONAL:
+            continue
+        for t in db.execute(select(Team).where(Team.league_id == lg.id, Team.api_team_id.is_(None))).scalars().all():
+            if played.get(t.id, 0) >= 10:
+                raw = normalize(t.name)
+                hist.setdefault(country, {}).setdefault(TEAM_ALIASES.get(raw, raw), []).append(t)
+    merged = 0
+    taken: set[int] = set()
+    live_teams = db.execute(select(Team).where(Team.api_team_id.isnot(None))).scalars().all()
+    for live in live_teams:
+        if played.get(live.id, 0) >= 10 or live.league is None:
+            continue
+        raw = normalize(live.name)
+        if _NOT_FIRST_TEAM.search(raw):
+            continue
+        country = competition_country(live.league.name, live.league.country)
+        if not country or country in INTERNATIONAL or country not in hist:
+            continue
+        options = _match_name(TEAM_ALIASES.get(raw, raw), hist[country])
+        if not options:
+            continue
+        canonical = max(options, key=lambda t: (last.get(t.id) is not None, last.get(t.id) or 0, played.get(t.id, 0)))
+        if canonical.api_team_id is not None or canonical.id in taken:
+            continue   # ya lo tomó otro equipo de la API
+        taken.add(canonical.id)
+        print(f"  [país] {live.league.name}: '{live.name}' (id={live.id}, {played.get(live.id, 0)} partidos) -> "
+              f"histórico '{canonical.name}' id={canonical.id} ({played.get(canonical.id, 0)} partidos)")
+        merged += 1
+        if not apply_changes:
+            continue
+        for m in db.execute(select(Match).where(Match.home_team_id == live.id)).scalars().all():
+            m.home_team_id = canonical.id
+        for m in db.execute(select(Match).where(Match.away_team_id == live.id)).scalars().all():
+            m.away_team_id = canonical.id
+        api_id = live.api_team_id
+        live.api_team_id = None
+        db.flush()
+        canonical.api_team_id = api_id
+        db.delete(live)
+        db.flush()
+    return merged
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="Aplica los cambios (por defecto es dry-run)")
@@ -370,6 +460,7 @@ def main():
     print(f"Equipos fusionados:    {stats['teams_merged']}  (heredan api_team_id: no se recrean en el próximo sync)")
     print(f"Equipos de copa fusionados: {stats.get('cup_teams_merged', 0)}  (competiciones no mapeadas, cruzados por nombre)")
     print(f"Duplicados fusionados: {stats.get('duplicates_merged', 0)}  (equipos nuevos de la API dentro de una liga del histórico)")
+    print(f"Unidos por país:       {stats.get('country_merged', 0)}  (equipos de la API sin historial -> su fila del histórico)")
 
 
 if __name__ == "__main__":

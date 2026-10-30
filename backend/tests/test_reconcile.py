@@ -28,3 +28,14 @@ def test_alias_de_nombres_distintos():
                                  ("Paris Saint Germain", "Paris Saint-Germain"), ("Rennes", "Stade Rennes")]:
         key = normalize(api_name)
         assert TEAM_ALIASES.get(key, key) == normalize(historical)
+
+
+def test_nombre_que_solo_se_amplia_y_filiales():
+    from ml.ingestion.reconcile_teams import _NOT_FIRST_TEAM, _match_name
+    hist = {"derby county": ["derby"], "sheffield united": ["su"], "sheffield wednesday": ["sw"],
+            "central cordoba santiago del estero": ["cc"]}
+    assert _match_name("derby", hist) == ["derby"]
+    assert _match_name("sheffield", hist) == []            # dos clubes: no se adivina
+    assert _match_name("central cordoba", hist) == []      # nombre de varios clubes
+    assert all(_NOT_FIRST_TEAM.search(n) for n in ("wolves u21", "charlton athletic w", "hertha bsc ii", "barcelona b"))
+    assert not _NOT_FIRST_TEAM.search("moscow") and not _NOT_FIRST_TEAM.search("wolves")
