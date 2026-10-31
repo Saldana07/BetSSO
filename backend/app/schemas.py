@@ -125,6 +125,7 @@ class MatchSummary(BaseModel):
     # con qué. None donde no aplica (NBA).
     n_evaluated: int | None = None
     has_pick: bool          # ¿alguno pasó el filtro estricto de picks del día?
+    odds_at: datetime | None = None   # última foto de cuotas: para saber si vale la pena refrescar
     status: str = "SCHEDULED"
     final_score: str | None = None
     top_analysis: MatchAnalysisSummary | None = None

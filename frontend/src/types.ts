@@ -147,6 +147,8 @@ export interface MatchSummary {
   mercado_favorable?: MatchAnalysisSummary | null
   /** Líneas más probables según las casas (cada una paga más que la anterior). */
   likely?: LikelyOption[]
+  /** Última foto de cuotas (fútbol): para saber si conviene refrescarlas. */
+  odds_at?: string | null
 }
 
 export type Validation = 'VALIDADO' | 'SIN_VALIDAR' | 'SIN_VENTAJA'

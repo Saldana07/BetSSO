@@ -13,12 +13,12 @@ Uso:
 import argparse
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.database import SessionLocal
-from app.models import Match
+from app.models import Match, Odds, Prediction
 from ml.features.colombia import is_colombian
 from ml.ingestion.api_football_client import APIFootballClient, APIFootballError
 from ml.ingestion.mappers import upsert_odds_for_match
@@ -53,6 +53,16 @@ def upcoming_needing_odds(db: Session, now: datetime, hours: float = DEFAULT_HOU
         if last is not None and now - last < timedelta(hours=fresh_hours):
             continue
         out.append(m)
+    # Si la cuota no alcanza para todos, primero lo que puede dar pick: partidos
+    # con pick o candidato, luego los que las casas del usuario ya cubrían, y al
+    # final el resto (antes iba solo por hora y podía gastarla en partidos que
+    # Betano/Bwin ni ofrecen).
+    ids = [m.id for m in out]
+    with_pick = set(db.execute(select(Prediction.match_id).where(Prediction.match_id.in_(ids))).scalars()) if ids else set()
+    allowed = [b for b in settings.allowed_bookmaker_set] if settings.allowed_bookmaker_set else None
+    covered = set(db.execute(select(Odds.match_id).where(
+        Odds.match_id.in_(ids), func.lower(Odds.bookmaker).in_(allowed))).scalars()) if ids and allowed else set(ids)
+    out.sort(key=lambda m: (m.id not in with_pick, m.id not in covered, m.kickoff_utc))
     return out
 
 

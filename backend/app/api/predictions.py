@@ -353,6 +353,10 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
                MarketEvaluation.model_version == version)
         .group_by(MarketEvaluation.match_id)
     ).all()) if match_ids else {}
+    odds_at = dict(db.execute(
+        select(Odds.match_id, func.max(Odds.recorded_at))
+        .where(Odds.match_id.in_(match_ids), Odds.snapshot_type == "LIVE").group_by(Odds.match_id)
+    ).all()) if match_ids else {}
 
     def build_analysis(m_id: int) -> MatchAnalysisSummary | None:
         # Si el partido ya tiene un pick emitido o candidato oficial en Prediction,
@@ -481,6 +485,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             match_id=m.id, home_team=m.home_team.name, away_team=m.away_team.name,
             league=m.league.name, kickoff_utc=m.kickoff_utc, n_markets=n, n_evaluated=evaluated.get(m.id, 0),
             has_pick=m.id in picked,
+            odds_at=odds_at.get(m.id),
             status=m.status,
             final_score=f"{m.home_goals}-{m.away_goals}" if m.status == "FINISHED" and m.home_goals is not None else None,
             top_analysis=build_analysis(m.id),

@@ -9,6 +9,18 @@ function time(iso: string): string {
   return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
 }
 
+/** "cuotas de hace 5 h": a partir de 3 h conviene refrescarlas antes de apostar. */
+function OddsAge({ m }: { m: MatchSummary }) {
+  if (!m.odds_at || new Date(m.kickoff_utc).getTime() <= Date.now()) return null
+  const hours = (Date.now() - new Date(m.odds_at).getTime()) / 3_600_000
+  const label = hours < 1 ? `${Math.max(1, Math.round(hours * 60))} min` : `${Math.round(hours)} h`
+  return (
+    <span className={`text-xs ${hours > 3 ? 'text-warn' : 'text-faint'}`} title="Las cuotas cambian: más de 3 h y conviene «Refrescar cuotas»">
+      cuotas de hace {label}
+    </span>
+  )
+}
+
 function marketsLabel(m: MatchSummary, scope: Scope): string {
   if (m.n_evaluated === 0) return 'Sin analizar'
   const n = m.n_evaluated ?? m.n_markets
@@ -602,7 +614,10 @@ export function MatchList({
 
                 {/* Ver todos los mercados */}
                 <div className={`mt-auto flex items-center justify-between gap-3 border-t border-ink-700 ${sz.foot}`}>
-                  <span className="text-sm text-muted">{marketsLabel(m, scope)}</span>
+                  <span className="flex flex-col">
+                    <span className="text-sm text-muted">{marketsLabel(m, scope)}</span>
+                    <OddsAge m={m} />
+                  </span>
                   <button
                     type="button"
                     onClick={() => onOpen(m)}
