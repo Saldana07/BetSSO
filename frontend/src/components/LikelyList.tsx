@@ -46,8 +46,8 @@ export function LikelyList({ day, scope, when, refreshKey }: {
       <section aria-label={`Las más probables de ${when}`} className="flex flex-col gap-3 px-4 pb-6 sm:px-6">
       <div className="flex flex-col gap-1">
         <p className="m-0 text-sm text-muted">
-          Lo que más probablemente se va a dar según las casas ({pct(data.min_probability)} o más, cuota desde{' '}
-          {data.min_odds.toFixed(2)}, en tus casas). No pagan de más: aciertan seguido, pero apostarlas todas deja el margen de la casa en contra.
+          Lo que más probablemente se va a dar según las casas ({pct(data.min_probability)} o más, cuota de{' '}
+          {data.min_odds.toFixed(2)} a {data.max_odds.toFixed(2)}, en tus casas). No pagan de más: aciertan seguido, pero apostarlas todas deja el margen de la casa en contra.
         </p>
         {r && r.n > 0 && (
           <p className="m-0 text-sm text-fg-2">

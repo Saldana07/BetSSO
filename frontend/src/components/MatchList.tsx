@@ -120,10 +120,6 @@ function MiniMeter({ model, implied, nba, muted }: { model: number; implied: num
   )
 }
 
-// Las tarjetas que no son pick muestran la línea con más probabilidad de darse
-// (según las casas, sin su margen) que pague al menos esta cuota.
-const LINE_MIN_ODDS = 1.3
-
 interface LineData {
   market: string
   selection: string
@@ -421,7 +417,8 @@ export function MatchList({
             const notEligible = ana?.eligible === false
             const accentText = isNbaScope ? 'text-sky' : 'text-lime'
             const dense = size === 'compacto'
-            const likelyLine = m.likely?.find((o) => o.odds >= LINE_MIN_ODDS) ?? m.likely?.[m.likely.length - 1] ?? null
+            // La más probable según las casas con cuota de 1.50 a 2.00 (el backend ya filtra el rango).
+            const likelyLine = m.likely?.[0] ?? null
             const label = ana && (
               <span className={`flex items-center gap-2 text-xs font-bold tracking-[0.14em] uppercase ${notEligible ? 'text-muted' : 'text-gold'}`}>
                 <span aria-hidden="true" className={`size-1.5 rotate-45 ${notEligible ? 'bg-muted' : 'bg-gold'}`} />

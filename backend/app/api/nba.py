@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.predictions import _CONFIDENCE_RANK, _DAY_QUERY, _TZ_QUERY, MODEL_LINE_MIN_ODDS, ConfidenceLevel, _day_bounds
+from app.api.predictions import _CONFIDENCE_RANK, _DAY_QUERY, _TZ_QUERY, ConfidenceLevel, _day_bounds
 from app.core.config import Settings, get_settings
 from app.database import get_db
 from app.models import NbaEvaluation, NbaGame, NbaOdds, NbaPlayerGame, NbaPrediction
@@ -194,7 +194,7 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
         # tarjetas que el sistema no recomendaría.
         by_game_key: dict[str, tuple] = {}
         for e in evals:
-            if (settings.bookmaker_allowed(e.best_bookmaker) and float(e.best_odds) >= MODEL_LINE_MIN_ODDS
+            if (settings.bookmaker_allowed(e.best_bookmaker) and settings.odds_min <= float(e.best_odds) <= settings.odds_max
                     and (e.game_id not in model_top
                          or float(e.model_probability) > float(model_top[e.game_id].model_probability))):
                 model_top[e.game_id] = e
@@ -214,11 +214,12 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
     likely_by_game: dict[str, list] = {}
     for e in all_evals:
         if (e.market_fair_probability is not None and settings.bookmaker_allowed(e.best_bookmaker)
-                and float(e.best_odds) >= 1.15):
+                and settings.odds_min <= float(e.best_odds) <= settings.odds_max):
             likely_by_game.setdefault(e.game_id, []).append(e)
     likely_by_game = {gid: likely_frontier([
         LikelyOption(market=e.market, selection=e.selection, bookmaker=e.best_bookmaker, odds=float(e.best_odds),
-                     probability=float(e.market_fair_probability), is_win=e.is_win) for e in es])
+                     probability=float(e.market_fair_probability), is_win=e.is_win) for e in es],
+        settings.odds_min, settings.odds_max)
         for gid, es in likely_by_game.items()}
     all_markets = ([p.market for p in top_pred_by_game.values()] + [e.market for e in top_eval_by_game.values()]
                    + [e.market for e in model_top.values()]

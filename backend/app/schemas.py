@@ -156,11 +156,11 @@ class LikelyOption(BaseModel):
     is_win: bool | None = None
 
 
-def likely_frontier(options: list["LikelyOption"]) -> list["LikelyOption"]:
+def likely_frontier(options: list["LikelyOption"], odds_min: float, odds_max: float) -> list["LikelyOption"]:
     """De la más probable hacia abajo, solo las que pagan más que todas las
     anteriores: para cualquier cuota mínima, la más probable que la alcanza."""
     out, best_odds = [], 0.0
-    useful = [o for o in options if o.odds <= 2.20 and o.probability >= 0.45]
+    useful = [o for o in options if odds_min <= o.odds <= odds_max and o.probability >= 0.45]
     for o in sorted(useful, key=lambda o: (-o.probability, -o.odds)):
         if o.odds > best_odds:
             out.append(o)

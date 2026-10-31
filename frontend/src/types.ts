@@ -513,6 +513,7 @@ export interface LikelyResponse {
   day: string
   min_probability: number
   min_odds: number
+  max_odds: number
   bets: LikelyBet[]
   record: { n: number; won: number; expected: number; roi: number } | null
 }

@@ -23,8 +23,7 @@ from app.models import MarketEvaluation, Match
 
 router = APIRouter(prefix="/api/likely", tags=["mas-probables"])
 
-MIN_PROB = 0.70
-MIN_ODDS = 1.20
+MIN_PROB = 0.55   # con cuota 1.50–2.00 la probabilidad justa va de ~50 % a ~65 %
 MAX_ITEMS = 12
 
 
@@ -53,6 +52,7 @@ class LikelyResponse(BaseModel):
     day: date
     min_probability: float
     min_odds: float
+    max_odds: float
     bets: list[LikelyBet]
     record: LikelyRecord | None
 
@@ -63,7 +63,7 @@ def _best_per_match(rows, settings: Settings) -> dict[int, MarketEvaluation]:
         if e.market_fair_probability is None or not settings.bookmaker_allowed(e.best_bookmaker):
             continue
         p, o = float(e.market_fair_probability), float(e.best_odds)
-        if p < MIN_PROB or o < MIN_ODDS:
+        if p < MIN_PROB or not settings.odds_min <= o <= settings.odds_max:
             continue
         if e.match_id not in best or p > float(best[e.match_id].market_fair_probability):
             best[e.match_id] = e
@@ -94,5 +94,6 @@ def likely(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY,
         expected=sum(float(e.market_fair_probability) for e in done) / len(done),
         roi=sum((float(e.best_odds) - 1) if e.is_win else -1.0 for e in done) / len(done),
     ) if done else None
-    return LikelyResponse(day=start.date() if day is None else day, min_probability=MIN_PROB, min_odds=MIN_ODDS,
+    return LikelyResponse(day=start.date() if day is None else day, min_probability=MIN_PROB,
+                          min_odds=settings.odds_min, max_odds=settings.odds_max,
                           bets=bets, record=record)
