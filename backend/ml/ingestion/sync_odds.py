@@ -40,8 +40,46 @@ def last_odds_at(db: Session, match_id: int, snapshot_type: str = "LIVE") -> dat
         Odds.match_id == match_id, Odds.snapshot_type == snapshot_type)).scalar_one_or_none()
 
 
+COUNT_MARKETS = ("SOT_OU%", "FOULS_OU%", "SHOTS_OU%", "CARDS_OU%")
+
+
+def leagues_with_count_markets(db: Session, days: int = 60) -> set[int]:
+    """Ligas donde las casas del usuario ofrecieron tiros/faltas/tarjetas en al
+    menos la mitad de los partidos consultados: de ahí salen los picks de
+    Europa (en goles y 1X2 el modelo no le gana a la casa)."""
+    from sqlalchemy import or_
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    queried: dict[int, set[int]] = {}
+    for lg, mid in db.execute(select(Match.league_id, Odds.match_id).join(Match, Match.id == Odds.match_id)
+                              .where(Odds.snapshot_type == "LIVE", Odds.recorded_at > since).distinct()).all():
+        queried.setdefault(lg, set()).add(mid)
+    allowed = sorted(settings.allowed_bookmaker_set)
+    counted: dict[int, set[int]] = {}
+    q = (select(Match.league_id, Odds.match_id).join(Match, Match.id == Odds.match_id)
+         .where(Odds.snapshot_type == "LIVE", Odds.recorded_at > since, or_(*[Odds.market.like(p) for p in COUNT_MARKETS])))
+    if allowed:
+        q = q.where(func.lower(Odds.bookmaker).in_(allowed))
+    for lg, mid in db.execute(q.distinct()).all():
+        counted.setdefault(lg, set()).add(mid)
+    return {lg for lg, ms in queried.items() if len(ms) >= 3 and len(counted.get(lg, ())) / len(ms) >= 0.5}
+
+
+def prioritize(db: Session, matches: list[Match]) -> list[Match]:
+    """Orden para gastar el tope: Colombia (todo puede dar pick), ligas con
+    mercados de conteo en las casas del usuario, y el resto (solo análisis)."""
+    from ml.features.colombia import is_colombian
+    rich = leagues_with_count_markets(db)
+    return sorted(matches, key=lambda m: (0 if is_colombian(m) else 1 if m.league_id in rich else 2, m.kickoff_utc))
+
+
+def odds_budget_left() -> int:
+    from ml.ingestion import api_usage
+    spent = api_usage.breakdown().get("cuotas", 0)
+    return max(0, min(settings.odds_daily_budget - spent, api_usage.DAILY_LIMIT - api_usage.used_today()))
+
+
 def sync_odds(date: str, snapshot_type: str, only_with_history: bool = True, limit: int | None = None,
-              fresh_hours: float | None = None) -> int:
+              fresh_hours: float | None = None, budget: bool = True) -> int:
     """`fresh_hours`: no vuelve a pedir las cuotas de un partido si las que hay
     tienen menos de esas horas (actualizar dos veces no gasta el doble)."""
     day_start = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
@@ -87,6 +125,14 @@ def sync_odds(date: str, snapshot_type: str, only_with_history: bool = True, lim
                 print(f"{len(fresh)} ya tienen cuotas de las últimas {fresh_hours:g} h: no se vuelven a pedir.")
             matches = [m for m in matches if m not in fresh]
 
+        matches = prioritize(db, matches)
+        if budget:
+            left = odds_budget_left()
+            if len(matches) > left:
+                print(f"{len(matches)} partidos necesitan cuotas; el tope diario deja {left} "
+                      f"(odds_daily_budget={settings.odds_daily_budget}): primero Colombia y las ligas con "
+                      "tiros/faltas/tarjetas en tus casas.")
+            matches = matches[:left]
         if limit is not None:
             matches = matches[:limit]
 
@@ -127,10 +173,12 @@ def main():
     parser.add_argument("--limit", type=int, default=None, help="Tope de partidos a consultar (protege la cuota diaria)")
     parser.add_argument("--fresh-hours", type=float, default=None,
                         help="No volver a pedir las cuotas que tengan menos de estas horas")
+    parser.add_argument("--sin-tope", action="store_true",
+                        help="Ignora el tope diario de cuotas (odds_daily_budget): gasta lo que haga falta")
     args = parser.parse_args()
 
     n = sync_odds(args.date, args.snapshot_type, only_with_history=not args.all_matches, limit=args.limit,
-                  fresh_hours=args.fresh_hours)
+                  fresh_hours=args.fresh_hours, budget=not args.sin_tope)
     print(f"Insertadas {n} filas de cuotas ({args.snapshot_type}) para {args.date}")
 
 

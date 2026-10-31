@@ -386,7 +386,9 @@ def estimates(db: Session, now: datetime) -> dict:
     # mañana. Aproximado: los partidos de mañana que aún no están en la base
     # de datos no se cuentan.
     horizon = datetime.combine(today + timedelta(days=2), datetime.min.time(), tzinfo=timezone.utc)
-    odds_today_tomorrow = len(upcoming_needing_odds(db, now, (horizon - now).total_seconds() / 3600))
+    from ml.ingestion.sync_odds import odds_budget_left
+    odds_today_tomorrow = min(len(upcoming_needing_odds(db, now, (horizon - now).total_seconds() / 3600)),
+                              odds_budget_left())   # el tope diario de cuotas
 
     verify = candidate_matches(db, now, tiers=frozenset({1}))
     has_closing = exists().where(Odds.match_id == Match.id, Odds.snapshot_type == "CLOSING")

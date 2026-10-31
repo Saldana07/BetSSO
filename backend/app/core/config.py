@@ -61,6 +61,12 @@ class Settings(BaseSettings):
     # Las cuotas son perecederas: calcular EV sobre un precio de hace horas
     # produce una ventaja que ya no se puede tomar.
     max_odds_age_hours: float = 6.0
+    # Tope de consultas de cuotas por día de cuota en la actualización del día
+    # (hoy + mañana): el 31/10 se fueron 100 de 100 en cuotas (82 partidos) y
+    # no quedó nada para verificar resultados. Lo que no entra se prioriza
+    # (ml/ingestion/sync_odds.py: Colombia, ligas con mercados de conteo en las
+    # casas del usuario, el resto).
+    odds_daily_budget: int = 30
     # EV mínimo para que algo cuente como pick. Un +0.7% no es una recomendación:
     # no cubre ni el movimiento normal de la línea. Coincide con el piso de "MEDIA".
     min_pick_ev: float = 0.02
