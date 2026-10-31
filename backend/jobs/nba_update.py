@@ -224,7 +224,8 @@ def generate(db: Session, games: list[NbaGame], now: datetime, snapshot: str = "
                      else reference_probability(market, sel, books, mu_m, mu_t, sd_m, sd_t, exclude=book))
                 if p is None or not PROB_RANGE[0] <= p <= PROB_RANGE[1]:
                     continue
-                bet = evaluate_bet(p, o, settings.kelly_fraction_cap)
+                bet = evaluate_bet(p, o, kelly_multiplier=settings.kelly_multiplier,
+                                   max_stake_fraction=settings.max_stake_fraction)
                 # La evaluación guarda la probabilidad del MODELO, no la que decide
                 # el pick: con w = 0 esa es la de las demás casas, y antes se guardaba
                 # esa, así que la prueba comparaba casas contra casas (hasta el 30/10).

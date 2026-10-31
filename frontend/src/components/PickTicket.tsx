@@ -343,7 +343,7 @@ export function PickTicket({
             ]
             if (pick.kelly_fraction && pick.kelly_fraction > 0) {
               items.push({
-                label: 'Stake ¼ Kelly',
+                label: 'Apuesta sugerida (banca)',
                 value: `${(pick.kelly_fraction * 100).toFixed(1)}%`,
               })
             }

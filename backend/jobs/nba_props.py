@@ -204,7 +204,8 @@ def generate_props(db: Session, games: list[NbaGame], now: datetime, commit: boo
                     continue
                 ref = _reference(books, exclude=book)
                 p_use = (ref[side] + w * (p_model - ref[side])) if ref else (p_model if w > 0 else None)
-                bet = evaluate_bet(p_use if p_use is not None else p_model, o, settings.kelly_fraction_cap)
+                bet = evaluate_bet(p_use if p_use is not None else p_model, o, kelly_multiplier=settings.kelly_multiplier,
+                                   max_stake_fraction=settings.max_stake_fraction)
                 db.add(NbaEvaluation(
                     game_id=g.id, model_version=version, market=market, selection=side, model_probability=p_model,
                     market_fair_probability=fair_all.get(side), n_bookmakers=n_books, best_odds=o, best_bookmaker=book,

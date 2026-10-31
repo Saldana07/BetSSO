@@ -10,8 +10,12 @@ class Settings(BaseSettings):
     api_football_key: str = ""
     odds_min: float = 1.50
     odds_max: float = 2.00
-    kelly_multiplier: float = 0.25         # Fracción del Kelly completo (ej. 1/4 Kelly)
-    max_stake_fraction: float = 0.05       # Tope real de fracción de bankroll por apuesta (5%)
+    # 1/10 de Kelly con tope de 2 % por apuesta (antes 1/4 y 5 %). Simulación del
+    # 30/10 con los picks reales, 200 apuestas: si la verdad es el cierre (lo
+    # que dice el CLV), 1/4 Kelly perdía más del 20 % de la banca el 57 % de las
+    # veces; 1/10 el 18 %. Si el modelo tuviera razón, 1/10 igual crece (×1.21).
+    kelly_multiplier: float = 0.10         # Fracción del Kelly completo
+    max_stake_fraction: float = 0.02       # Tope real de fracción de bankroll por apuesta
     kelly_fraction_cap: float = 0.25       # Alias retrocompatible
     # Habilidad mínima (accuracy - tasa base) demostrada en backtest para que
     # un mercado genere picks. 0.0 = al menos no peor que apostar a ciegas.
