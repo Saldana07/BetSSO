@@ -189,6 +189,7 @@ def reconcile(apply_changes: bool = False) -> dict:
         stats["cup_teams_merged"] = _reconcile_unmapped_competitions(db, apply_changes, stats)
         stats["duplicates_merged"] = _merge_duplicates_in_historical_leagues(db, apply_changes)
         stats["country_merged"] = _merge_live_teams_by_country(db, apply_changes)
+        stats["club_rows_merged"] = _merge_same_club_rows(db, apply_changes)
 
         if apply_changes:
             db.commit()
@@ -444,6 +445,54 @@ def _merge_live_teams_by_country(db, apply_changes: bool) -> int:
     return merged
 
 
+def _merge_same_club_rows(db, apply_changes: bool) -> int:
+    """Quinta pasada: un solo registro por club. El histórico de 538 creaba una
+    fila por liga (Sunderland: Championship 72, League One 182, Premier 41
+    partidos) y el modelo veía historiales partidos o viejos. Se unen las filas
+    del mismo país y nombre (o alias) en la que tiene api_team_id o, si no, la
+    de más partidos. Medido el 30/10 (166 filas): log-loss del 1X2 en lo jugado
+    desde agosto 1.0593 -> 1.0548 (en los partidos afectados 1.112 -> 1.097).
+    Si dos filas tienen api_team_id distinto (dos clubes de verdad), no se tocan."""
+    from sqlalchemy import update
+
+    from app.models import EloHistory, Injury, TeamMatchStats
+    from ml.features.count_stats import competition_country
+
+    played: dict[int, int] = {}
+    for col in (Match.home_team_id, Match.away_team_id):
+        for tid, n in db.execute(select(col, func.count()).where(Match.status == "FINISHED").group_by(col)).all():
+            played[tid] = played.get(tid, 0) + n
+    groups: dict[tuple[str, str], list[Team]] = {}
+    for team, lg in db.execute(select(Team, League).join(League, Team.league_id == League.id)).all():
+        country = competition_country(lg.name, lg.country)
+        if not country or country in INTERNATIONAL:
+            continue
+        raw = normalize(team.name)
+        if _NOT_FIRST_TEAM.search(raw) or raw in AMBIGUOUS_NAMES:
+            continue
+        groups.setdefault((country, TEAM_ALIASES.get(raw, raw)), []).append(team)
+    merged = 0
+    for (country, key), teams in groups.items():
+        if len(teams) < 2 or sum(1 for t in teams if t.api_team_id is not None) > 1:
+            continue
+        canonical = max(teams, key=lambda t: (t.api_team_id is not None, played.get(t.id, 0)))
+        others = [t for t in teams if t.id != canonical.id]
+        print(f"  [club] {country} '{canonical.name}' id={canonical.id} <- "
+              + ", ".join(f"id={t.id} ({played.get(t.id, 0)})" for t in others))
+        merged += len(others)
+        if not apply_changes:
+            continue
+        ids = [t.id for t in others]
+        db.execute(update(Match).where(Match.home_team_id.in_(ids)).values(home_team_id=canonical.id))
+        db.execute(update(Match).where(Match.away_team_id.in_(ids)).values(away_team_id=canonical.id))
+        for model in (TeamMatchStats, EloHistory, Injury):
+            db.execute(update(model).where(model.team_id.in_(ids)).values(team_id=canonical.id))
+        for t in others:
+            db.delete(t)
+        db.flush()
+    return merged
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true", help="Aplica los cambios (por defecto es dry-run)")
@@ -461,6 +510,7 @@ def main():
     print(f"Equipos de copa fusionados: {stats.get('cup_teams_merged', 0)}  (competiciones no mapeadas, cruzados por nombre)")
     print(f"Duplicados fusionados: {stats.get('duplicates_merged', 0)}  (equipos nuevos de la API dentro de una liga del histórico)")
     print(f"Unidos por país:       {stats.get('country_merged', 0)}  (equipos de la API sin historial -> su fila del histórico)")
+    print(f"Filas del mismo club:  {stats.get('club_rows_merged', 0)}  (un solo registro por club)")
 
 
 if __name__ == "__main__":
