@@ -78,6 +78,56 @@ def odds_budget_left() -> int:
     return max(0, min(settings.odds_daily_budget - spent, api_usage.DAILY_LIMIT - api_usage.used_today()))
 
 
+# Cuotas por liga (una consulta por liga y día en vez de una por partido). Si
+# el plan gratis la rechaza, se apaga sola y se sigue partido por partido.
+LEAGUE_MODE = True
+_PLAN_REFUSAL = ("plan", "access", "season", "subscription")
+
+
+def fetch_by_league(db: Session, client, matches: list[Match], date: str, snapshot_type: str,
+                    recorded_at: datetime, budget: int) -> tuple[set[int], int, int]:
+    """(partidos cubiertos, consultas gastadas, filas insertadas). Recorre las
+    ligas en el orden de prioridad de `matches`; solo ligas con 2+ partidos
+    pendientes (con uno, por partido cuesta lo mismo)."""
+    by_api = {m.api_match_id: m for m in matches if m.api_match_id}
+    groups: dict[tuple[int, int], list[Match]] = {}
+    for m in matches:
+        if m.league and m.league.api_league_id and m.api_match_id and m.season and m.season[:4].isdigit():
+            groups.setdefault((m.league.api_league_id, int(m.season[:4])), []).append(m)
+    covered: set[int] = set()
+    spent = inserted = 0
+    for (league, season), ms in groups.items():
+        if len([m for m in ms if m.id not in covered]) < 2:
+            continue
+        page, total = 1, 1
+        while page <= total and spent < budget:
+            try:
+                items, total = client.get_odds_page(league, season, date, page)
+            except APIFootballError as exc:
+                spent += 1
+                text = str(exc).lower()
+                if any(w in text for w in _PLAN_REFUSAL):
+                    print(f"  [!] El plan no deja pedir cuotas por liga ({exc}): se sigue partido por partido.")
+                    return covered, spent, inserted
+                print(f"  [!] cuotas de la liga {league}: {exc}")
+                if "limit" in text:
+                    return covered, spent, inserted
+                break
+            spent += 1
+            for item in items:
+                m = by_api.get((item.get("fixture") or {}).get("id"))
+                if m is not None:
+                    inserted += upsert_odds_for_match(db, m.id, item, snapshot_type, recorded_at)
+                    covered.add(m.id)
+            db.commit()
+            page += 1
+        if spent >= budget:
+            break
+    if groups:
+        print(f"Por liga: {len(covered)} partidos con {spent} consultas.")
+    return covered, spent, inserted
+
+
 def sync_odds(date: str, snapshot_type: str, only_with_history: bool = True, limit: int | None = None,
               fresh_hours: float | None = None, budget: bool = True) -> int:
     """`fresh_hours`: no vuelve a pedir las cuotas de un partido si las que hay
@@ -126,23 +176,28 @@ def sync_odds(date: str, snapshot_type: str, only_with_history: bool = True, lim
             matches = [m for m in matches if m not in fresh]
 
         matches = prioritize(db, matches)
-        if budget:
-            left = odds_budget_left()
-            if len(matches) > left:
-                print(f"{len(matches)} partidos necesitan cuotas; el tope diario deja {left} "
-                      f"(odds_daily_budget={settings.odds_daily_budget}): primero Colombia y las ligas con "
-                      "tiros/faltas/tarjetas en tus casas.")
-            matches = matches[:left]
+        left = odds_budget_left() if budget else 10_000
         if limit is not None:
-            matches = matches[:limit]
-
-        if not matches:
-            print("Ningún partido necesita cuotas nuevas: no se gasta cuota de API.")
+            left = min(left, limit)
+        if not matches or left <= 0:
+            print("Ningún partido necesita cuotas nuevas: no se gasta cuota de API." if not matches
+                  else f"Tope diario de cuotas alcanzado (odds_daily_budget={settings.odds_daily_budget}).")
             return 0
 
         recorded_at = datetime.now(timezone.utc)
         with APIFootballClient() as client:
-            for match in matches:
+            # 1) Por liga: una consulta trae todos los partidos de esa liga en el día.
+            covered, spent, inserted = (set(), 0, 0) if not LEAGUE_MODE else fetch_by_league(
+                db, client, matches, date, snapshot_type, recorded_at, left)
+            total_inserted += inserted
+            left -= spent
+            # 2) Lo que no salió por liga, partido por partido, con lo que quede del tope.
+            rest = [m for m in matches if m.id not in covered]
+            if len(rest) > left:
+                print(f"{len(rest)} partidos sin cuotas todavía; el tope diario deja {left} consultas "
+                      f"(odds_daily_budget={settings.odds_daily_budget}): primero Colombia y las ligas con "
+                      "tiros/faltas/tarjetas en tus casas.")
+            for match in rest[:max(left, 0)]:
                 try:
                     odds_results = client.get_odds(fixture_id=match.api_match_id)
                 except APIFootballError as exc:
@@ -152,8 +207,7 @@ def sync_odds(date: str, snapshot_type: str, only_with_history: bool = True, lim
                         break
                     continue
                 for odds_payload in odds_results:
-                    inserted = upsert_odds_for_match(db, match.id, odds_payload, snapshot_type, recorded_at)
-                    total_inserted += inserted
+                    total_inserted += upsert_odds_for_match(db, match.id, odds_payload, snapshot_type, recorded_at)
                 db.commit()   # lo traído queda guardado aunque la corrida se corte
     finally:
         db.close()

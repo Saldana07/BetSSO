@@ -70,6 +70,10 @@ class APIFootballClient:
             self.rate_limit.per_day_limit = int(headers["x-ratelimit-requests-limit"])
 
     def _get(self, endpoint: str, params: dict | None = None, max_retries: int = 3) -> list[dict]:
+        return self._get_payload(endpoint, params, max_retries).get("response", [])
+
+    def _get_payload(self, endpoint: str, params: dict | None = None, max_retries: int = 3) -> dict:
+        """La respuesta completa (con `paging`), no solo `response`."""
         if self.rate_limit.per_day_remaining == 0:
             raise DailyQuotaExhaustedError(
                 f"Cuota diaria de API-Football agotada (limite={self.rate_limit.per_day_limit}). "
@@ -109,7 +113,7 @@ class APIFootballClient:
                     continue
                 raise APIFootballError(f"API-Football devolvió errores en {endpoint}: {errors}")
 
-            return payload.get("response", [])
+            return payload
 
         raise last_error or APIFootballError(f"Fallo desconocido llamando a {endpoint}")
 
@@ -151,6 +155,12 @@ class APIFootballClient:
         if bookmaker is not None:
             params["bookmaker"] = bookmaker
         return self._get("/odds", params)
+
+    def get_odds_page(self, league: int, season: int, date: str, page: int = 1) -> tuple[list[dict], int]:
+        """Cuotas de TODOS los partidos de una liga en un día: (partidos, páginas
+        totales). Una consulta por página (~10 partidos) en vez de una por partido."""
+        payload = self._get_payload("/odds", {"league": league, "season": season, "date": date, "page": page})
+        return payload.get("response", []), int((payload.get("paging") or {}).get("total") or 1)
 
     def get_injuries(
         self,
