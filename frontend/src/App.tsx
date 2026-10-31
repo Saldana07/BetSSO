@@ -21,6 +21,7 @@ import { CandidatesTable, MatchList } from './components/MatchList'
 import { ModelVsMarket } from './components/ModelVsMarket'
 import { PickTicket } from './components/PickTicket'
 import { LikelyList } from './components/LikelyList'
+import { RealOddsCard } from './components/RealOddsCard'
 import { EmptyPicks } from './components/PicksExtras'
 import { ColombiaCard, NbaDataCard, NbaPropsValidationCard, NbaSeasonCard, NbaValidationCard } from './components/Sections'
 import { MobileTopBar, Sidebar, type SectionMeta } from './components/Sidebar'
@@ -399,6 +400,7 @@ function App() {
                 {isNba(scope) && <NbaDataCard status={nbaStatus} players={scope === 'nba_players'} />}
                 {modelVsMarket && <ModelVsMarket data={modelVsMarket} />}
               </div>
+              {(scope === 'europa' || scope === 'colombia') && <RealOddsCard scope={scope} refreshKey={refreshKey} />}
               {scope === 'nba' && <NbaValidationCard v={nbaStatus?.validation ?? null} />}
               {scope === 'nba_players' && <NbaPropsValidationCard v={nbaStatus?.props_validation ?? null} />}
             </div>

@@ -69,12 +69,24 @@ def value_bet_evidence(rows: list[tuple[bool, float, float]], s=None) -> SkillEv
 
 def _skill_evidence(db: Session, market: str, model_version: str | None = None) -> SkillEvidence:
     """Evidencia de habilidad del modelo en este mercado.
+    0. Con cuotas reales por FAMILIA (todas las líneas juntas, ver
+       ml/value_betting/real_odds_check.py): con MIN_BACKTEST_BETS apuestas de
+       valor manda eso; con menos, si ya sale claramente en contra (t <= -2),
+       se bloquea (queda SIN_VALIDAR por muestra).
     1. Con cuotas reales, si el modelo ya tiene MIN_BACKTEST_BETS apuestas de
        valor liquidadas en ese mercado (value_bet_evidence).
     2. Si no, la validación del backtest (backtest_results). Lo que solo tenga
        backtest simulado de 538 queda is_simulated=True (y por ende SIN_VALIDAR).
     """
     ver = model_version or settings.model_version
+    from ml.value_betting.real_odds_check import MIN_FOR_VALIDATION, check, family
+    fam = check(db, ver, settings).get(family(market))
+    if fam is not None and fam.n >= MIN_FOR_VALIDATION:
+        return SkillEvidence(accuracy=round(fam.accuracy, 4), base_accuracy=round(fam.implied, 4),
+                             n_bets=fam.n, is_simulated=False)
+    if fam is not None and fam.verdict == "EN_CONTRA":
+        return SkillEvidence(accuracy=round(fam.accuracy, 4), base_accuracy=round(fam.implied, 4),
+                             n_bets=fam.n, is_simulated=False)
     settled = db.execute(
         select(MarketEvaluation.is_win, MarketEvaluation.best_odds, MarketEvaluation.expected_value)
         .where(

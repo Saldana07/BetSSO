@@ -8,6 +8,7 @@ import type {
   ColombiaStatus,
   ComboDay,
   LikelyResponse,
+  RealOddsCheck,
   MatchSummary,
   ModelVsMarket,
   NbaStatus,
@@ -155,4 +156,9 @@ export function getCombo(day?: string): Promise<ComboDay> {
 /** Las más probables del día según las casas (no son de valor). */
 export function getLikely(day: string, scope: 'europa' | 'colombia'): Promise<LikelyResponse> {
   return getJson<LikelyResponse>(withParams('/api/likely', { day, scope, tz: LOCAL_TZ }))
+}
+
+/** Prueba con cuotas reales por familia de mercado y CLV de los picks. */
+export function getRealOddsCheck(scope: 'europa' | 'colombia'): Promise<RealOddsCheck> {
+  return getJson<RealOddsCheck>(withParams('/api/real-odds', { scope }))
 }

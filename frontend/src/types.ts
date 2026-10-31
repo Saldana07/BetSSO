@@ -526,3 +526,35 @@ export interface LikelyOption {
   player?: string | null
   is_win?: boolean | null
 }
+
+// --- Prueba con cuotas reales y CLV ------------------------------------------------
+
+export interface FamilyCheck {
+  family: string
+  n: number
+  won: number
+  accuracy: number | null
+  implied: number | null
+  roi: number | null
+  roi_t: number | null
+  n_clv: number
+  clv: number | null
+  clv_t: number | null
+  verdict: 'SIN_MUESTRA' | 'SIN_CERTEZA' | 'A_FAVOR' | 'EN_CONTRA'
+}
+
+export interface RealOddsCheck {
+  min_for_verdict: number
+  min_for_validation: number
+  families: FamilyCheck[]
+  picks: {
+    n: number
+    roi: number | null
+    roi_t: number | null
+    n_same: number
+    clv_same: number | null
+    n_fair: number
+    clv_fair: number | null
+    clv_fair_t: number | null
+  }
+}

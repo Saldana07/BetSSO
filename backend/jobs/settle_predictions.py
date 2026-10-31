@@ -17,8 +17,10 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.database import SessionLocal
 from app.models import MarketEvaluation, Match, Odds, Prediction
+from ml.ingestion import api_usage
 from ml.ingestion.api_football_client import APIFootballClient, APIFootballError
 from ml.ingestion.mappers import upsert_odds_for_match
 from ml.value_betting.settlement import MissingStatsError, UnknownMarketError, bet_won, profit_loss
@@ -80,6 +82,43 @@ def _capture_closing_odds(db: Session, pending: list[Prediction]) -> int:
     return filled
 
 
+settings = get_settings()
+CLOSING_EVAL_MAX = 10   # partidos por pasada: el CLV por familia necesita muestra, pero cuesta cuota
+CLOSING_EVAL_RESERVE = 30   # nunca con menos de esto libre: la cuota es primero para resultados y picks
+
+
+def _capture_closing_for_value_evaluations(db: Session, now: datetime) -> int:
+    """Cierre de partidos terminados con apuestas de valor en las evaluaciones
+    (lo que mide ml/value_betting/real_odds_check.py), hasta CLOSING_EVAL_MAX
+    por pasada, lo más reciente primero. 1 petición por partido."""
+    has_closing = select(Odds.id).where(Odds.match_id == Match.id, Odds.snapshot_type == "CLOSING").exists()
+    value = select(MarketEvaluation.id).where(
+        MarketEvaluation.match_id == Match.id,
+        MarketEvaluation.best_odds.between(settings.odds_min, settings.odds_max),
+        MarketEvaluation.expected_value.between(settings.min_pick_ev, settings.max_plausible_ev)).exists()
+    matches = db.execute(select(Match).where(
+        Match.status == "FINISHED", Match.kickoff_utc > now - CLOSING_WINDOW, Match.api_match_id.isnot(None),
+        value, ~has_closing).order_by(Match.kickoff_utc.desc()).limit(CLOSING_EVAL_MAX)).scalars().all()
+    budget = api_usage.DAILY_LIMIT - CLOSING_EVAL_RESERVE - api_usage.used_today()
+    matches = matches[:max(budget, 0)]
+    if not matches:
+        return 0
+    recorded_at = datetime.now(timezone.utc)
+    done = 0
+    with APIFootballClient() as client:
+        for match in matches:
+            try:
+                for payload in client.get_odds(fixture_id=match.api_match_id):
+                    upsert_odds_for_match(db, match.id, payload, "CLOSING", recorded_at)
+                done += 1
+            except APIFootballError as exc:
+                print(f"  [!] Sin cuotas de cierre para el partido {match.id}: {exc}")
+                if "limit" in str(exc).lower():
+                    break
+    db.flush()
+    return done
+
+
 def settle(db: Session) -> dict:
     pending = db.execute(
         select(Prediction)
@@ -107,6 +146,7 @@ def settle(db: Session) -> dict:
                Match.kickoff_utc > now - CLOSING_WINDOW)
     ).scalars().all()
     stats["closing_captured"] = _capture_closing_odds(db, needs_closing)
+    stats["closing_evaluations"] = _capture_closing_for_value_evaluations(db, now)
 
     for prediction in pending:
         match = prediction.match
@@ -191,6 +231,8 @@ def main():
     if stats.get("evaluations_settled") or stats.get("evaluations_waiting"):
         print(f"Mercados evaluados liquidados: {stats['evaluations_settled']} "
               f"({stats['evaluations_waiting']} esperan estadísticas).")
+    if stats.get("closing_evaluations"):
+        print(f"Cuotas de cierre de {stats['closing_evaluations']} partidos con apuestas de valor (CLV por familia).")
     if stats.get("closing_captured"):
         print(f"Cuotas de cierre capturadas para {stats['closing_captured']} picks (Closing Line Value).")
 
