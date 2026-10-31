@@ -7,6 +7,7 @@ from app.api.actions import router as actions_router
 from app.api.actions import start_evening_verifier
 from app.api.combos import router as combos_router
 from app.api.likely import router as likely_router
+from app.api.model_lines import router as model_lines_router
 from app.api.real_odds import router as real_odds_router
 from app.api.nba import router as nba_router
 from app.api.predictions import router as predictions_router
@@ -38,6 +39,7 @@ app.include_router(nba_router)
 app.include_router(combos_router)
 app.include_router(likely_router)
 app.include_router(real_odds_router)
+app.include_router(model_lines_router)
 
 
 @app.get("/health")

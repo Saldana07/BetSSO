@@ -128,6 +128,7 @@ export interface ModelView {
   probability: number
   expected_value: number
   player?: string | null
+  is_win?: boolean | null
 }
 
 export interface MatchSummary {
@@ -560,4 +561,18 @@ export interface RealOddsCheck {
     clv_fair: number | null
     clv_fair_t: number | null
   }
+}
+
+// --- Contador de las líneas de las tarjetas (modelo y mercado) ---------------------
+
+export interface LineRecord {
+  n: number
+  won: number
+  expected: number | null
+  roi: number | null
+}
+
+export interface ModelLines {
+  model: LineRecord
+  market: LineRecord
 }

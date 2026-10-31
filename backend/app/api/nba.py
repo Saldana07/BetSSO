@@ -260,7 +260,7 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                 market=mt.market, selection=mt.selection, bookmaker=mt.best_bookmaker, odds=float(mt.best_odds),
                 probability=float(mt.model_probability),
                 expected_value=float(mt.model_probability) * float(mt.best_odds) - 1,
-                player=player_map.get(mprop[0]) if mprop else None) if mt is not None else None
+                player=player_map.get(mprop[0]) if mprop else None, is_win=mt.is_win) if mt is not None else None
             return MatchAnalysisSummary(
                 model_view=model_view,
                 market=e.market,

@@ -452,7 +452,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
         model_view = ModelView(
             market=top.market, selection=top.selection, bookmaker=top.best_bookmaker, odds=float(top.best_odds),
             probability=float(top.model_probability),
-            expected_value=float(top.model_probability) * float(top.best_odds) - 1) if top is not None else None
+            expected_value=float(top.model_probability) * float(top.best_odds) - 1, is_win=top.is_win) if top is not None else None
         return MatchAnalysisSummary(
             model_view=model_view,
             market=e.market,

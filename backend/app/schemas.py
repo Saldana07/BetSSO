@@ -177,6 +177,7 @@ class ModelView(BaseModel):
     probability: float
     expected_value: float
     player: str | None = None
+    is_win: bool | None = None
 
 
 class MarketRow(BaseModel):
