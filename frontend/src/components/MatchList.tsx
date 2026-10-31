@@ -608,7 +608,11 @@ export function MatchList({
                   </div>
                 ) : (
                   <div className="rounded-2xl border border-dashed border-ink-500 bg-ink-900/60 p-4 text-sm text-muted">
-                    Sin pronóstico con ventaja para este partido por ahora.
+                    {m.n_markets > 0
+                      ? isNbaScope
+                        ? 'Betano y Bwin aún no publican cuotas de este partido. Se traen con «Cuotas Betano / Pinnacle (NBA)», mejor en la tarde (gasta la cuota de baloncesto, aparte).'
+                        : 'Tus casas (Betano, Bwin) no tienen cuotas de este partido todavía, o las que hay no están en el rango 1.50–2.00.'
+                      : 'Todavía no hay cuotas de este partido.'}
                   </div>
                 )}
 
