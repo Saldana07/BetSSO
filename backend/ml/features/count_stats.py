@@ -700,11 +700,11 @@ class CountStatModels:
 
     def build(self, overlay_raw: pd.DataFrame | None) -> None:
         from ml.features.market_adjustment import MarketAdjustment  # evita import circular
-        from ml.features.referees import RefereeFactors
+        from ml.features.referees import REFEREE_PATHS, RefereeFactors
 
         # Ajustes validados del total esperado (vacíos / None si no pasaron su prueba).
         self.market = MarketAdjustment.load()
-        self.referees = RefereeFactors.load()
+        self.referees = {key: f for key, path in REFEREE_PATHS.items() if (f := RefereeFactors.load(path)) is not None}
         self.overlay_report: dict[str, dict] = {}
         models = {}
         for spec in self.specs:
@@ -727,13 +727,14 @@ class CountStatModels:
                p_home: float | None = None, p_away: float | None = None) -> float:
         """Ajustes validados del total esperado, multiplicados:
           - desequilibrio del mercado 1X2 (ml/features/market_adjustment.py);
-          - árbitro, solo tarjetas (ml/features/referees.py).
+          - árbitro, en tarjetas y faltas (ml/features/referees.py).
         Cada uno vale 1.0 si no pasó su prueba o si falta el dato."""
         scale = self.market.factor(key, p_home, p_away)
-        if key != "cards" or self.referees is None or not referee:
+        referees = self.referees.get(key)
+        if referees is None or not referee:
             return scale
         exp = model.expected_values(home_team, away_team, as_of, country)
-        return scale * self.referees.factor(country, referee, sum(exp) * scale) if exp else scale
+        return scale * referees.factor(country, referee, sum(exp) * scale) if exp else scale
 
     def market_probabilities(self, home_team: str, away_team: str, as_of: date | datetime,
                              country: str | None = None, referee: str | None = None,

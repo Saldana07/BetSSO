@@ -43,7 +43,7 @@ def test_tabla_no_validada_no_se_usa(tmp_path):
     assert rf.factor("England", None, 4.0) == 1.0
 
 
-def test_el_factor_solo_toca_tarjetas():
+def test_el_factor_solo_toca_las_estadisticas_con_tabla_validada():
     import pandas as pd
     from ml.features.count_stats import CountStatModels
 
@@ -54,10 +54,13 @@ def test_el_factor_solo_toca_tarjetas():
     from ml.features.market_adjustment import MarketAdjustment
 
     models = CountStatModels.__new__(CountStatModels)
-    models.referees = Always({})
-    models.market = MarketAdjustment({})   # sin ajuste por cuotas: se mide solo el árbitro
-    model = object()
-    assert models._scale("cards", type("M", (), {"expected_values": lambda *a: (2.0, 2.0)})(), "A", "B",
-                         pd.Timestamp("2025-01-01"), "England", "A. Taylor") == 2.0
-    assert models._scale("fouls", model, "A", "B", pd.Timestamp("2025-01-01"), "England", "A. Taylor") == 1.0
-    assert models._scale("cards", model, "A", "B", pd.Timestamp("2025-01-01"), "England", None) == 1.0
+    models.referees = {"cards": Always({})}   # solo tarjetas validada
+    models.market = MarketAdjustment({})      # sin ajuste por cuotas: se mide solo el árbitro
+    m = type("M", (), {"expected_values": lambda *a: (2.0, 2.0)})()
+    day = pd.Timestamp("2025-01-01")
+    assert models._scale("cards", m, "A", "B", day, "England", "A. Taylor") == 2.0
+    assert models._scale("fouls", object(), "A", "B", day, "England", "A. Taylor") == 1.0
+    models.referees["fouls"] = Always({})     # faltas validada (30/10: t = -4.4)
+    assert models._scale("fouls", m, "A", "B", day, "England", "A. Taylor") == 2.0
+    assert models._scale("shots", object(), "A", "B", day, "England", "A. Taylor") == 1.0
+    assert models._scale("cards", m, "A", "B", day, "England", None) == 1.0   # sin árbitro, sin ajuste

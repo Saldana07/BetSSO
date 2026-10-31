@@ -23,6 +23,9 @@ import joblib
 from ml.features.count_stats import MODELS_DIR
 
 REFEREE_PATH = MODELS_DIR / "referee_cards.joblib"
+# Una tabla por estadística; cada una se activa solo si pasó su validación
+# (tarjetas: t = -4.6; faltas: t = -3.8 el 30/10, ver build_referee_factors).
+REFEREE_PATHS = {"cards": REFEREE_PATH, "fouls": MODELS_DIR / "referee_fouls.joblib"}
 REFEREE_PRIOR_MATCHES = 10
 _PARTICLES = frozenset({"de", "del", "la", "van", "der", "di", "da", "von"})
 
