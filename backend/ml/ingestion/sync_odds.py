@@ -78,9 +78,12 @@ def odds_budget_left() -> int:
     return max(0, min(settings.odds_daily_budget - spent, api_usage.DAILY_LIMIT - api_usage.used_today()))
 
 
-# Cuotas por liga (una consulta por liga y día en vez de una por partido). Si
-# el plan gratis la rechaza, se apaga sola y se sigue partido por partido.
-LEAGUE_MODE = True
+# Cuotas por liga (una consulta por liga y día en vez de una por partido).
+# APAGADO: probado el 1/11 contra la API, el plan gratis exige `season` y solo
+# deja 2022-2024 ("Free plans do not have access to this season"). Pedir el día
+# entero sin liga sí funciona pero son 63 páginas mezcladas (~630 partidos):
+# más que el tope diario. Con un plan pago basta ponerlo en True.
+LEAGUE_MODE = False
 _PLAN_REFUSAL = ("plan", "access", "season", "subscription")
 
 
