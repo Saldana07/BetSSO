@@ -83,7 +83,7 @@ def _capture_closing_odds(db: Session, pending: list[Prediction]) -> int:
 
 
 settings = get_settings()
-CLOSING_EVAL_MAX = 10   # partidos por pasada: el CLV por familia necesita muestra, pero cuesta cuota
+CLOSING_EVAL_MAX = 0    # apagado (31/10, solo picks del día gastan cuota); 10 lo vuelve a encender
 CLOSING_EVAL_RESERVE = 30   # nunca con menos de esto libre: la cuota es primero para resultados y picks
 
 
@@ -139,14 +139,16 @@ def settle(db: Session) -> dict:
 
     # El cierre se captura para TODO pick de partido terminado que aún no lo
     # tenga (también los ya liquidados antes de existir esta métrica).
+    # Cierre (1 consulta por partido) solo de los picks del día: candidatos y
+    # apuestas de valor ya no gastan cuota (pedido del usuario, 31/10).
     needs_closing = db.execute(
         select(Prediction)
         .join(Match, Prediction.match_id == Match.id)
-        .where(Prediction.closing_odds.is_(None), Match.status == "FINISHED",
+        .where(Prediction.closing_odds.is_(None), Prediction.is_pick_of_day.is_(True), Match.status == "FINISHED",
                Match.kickoff_utc > now - CLOSING_WINDOW)
     ).scalars().all()
     stats["closing_captured"] = _capture_closing_odds(db, needs_closing)
-    stats["closing_evaluations"] = _capture_closing_for_value_evaluations(db, now)
+    stats["closing_evaluations"] = _capture_closing_for_value_evaluations(db, now) if CLOSING_EVAL_MAX else 0
 
     for prediction in pending:
         match = prediction.match

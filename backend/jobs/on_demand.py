@@ -137,14 +137,11 @@ def steps_for(action: str, today: date) -> list[Step]:
         # estadísticas el modelo de córners y tarjetas de Colombia no arranca: 0
         # de 38 equipos listos al 30/10); y el resto, partidos recientes de las
         # ligas cuyo archivo gratis está atrasado (Portugal, Bélgica, Escocia...).
+        # Solo los picks del día (pedido del usuario el 31/10): antes también
+        # mercados evaluados, historial colombiano y ligas atrasadas.
         return [
-            Step("Resultados de los partidos con picks y mercados evaluados", "jobs.fetch_match_data",
-                 ("--tiers", "1,2", "--reserve", "0")),
-            Step("Estadísticas del historial colombiano", "jobs.fetch_match_data",
-                 ("--tiers", "3", "--reserve", "0", "--max", str(COLOMBIA_STATS_PER_NIGHT)), fatal=False),
-            Step("Partidos recientes de ligas con el archivo gratis atrasado", "jobs.fetch_match_data",
-                 ("--tiers", "4", "--reserve", "0"), fatal=False),
-            Step("Liquidando picks y mercados (y cuotas de cierre)", "jobs.settle_predictions"),
+            Step("Resultados de los picks del día", "jobs.fetch_match_data", ("--tiers", "1", "--reserve", "0")),
+            Step("Liquidando picks (y cuotas de cierre)", "jobs.settle_predictions"),
             COMBO_SETTLE,
         ]
     if action == "completar":
@@ -394,7 +391,7 @@ def estimates(db: Session, now: datetime) -> dict:
     has_closing = exists().where(Odds.match_id == Match.id, Odds.snapshot_type == "CLOSING")
     closing = db.execute(
         select(func.count(func.distinct(Match.id))).join(Prediction, Prediction.match_id == Match.id).where(
-            Prediction.closing_odds.is_(None), Match.status == "FINISHED",
+            Prediction.closing_odds.is_(None), Prediction.is_pick_of_day.is_(True), Match.status == "FINISHED",
             Match.kickoff_utc > now - CLOSING_WINDOW, ~has_closing)
     ).scalar_one()
 

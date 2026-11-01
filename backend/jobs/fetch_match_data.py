@@ -33,7 +33,7 @@ from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.database import SessionLocal
-from app.models import ComboLeg, League, MarketEvaluation, Match, Prediction
+from app.models import League, MarketEvaluation, Match, Prediction
 from ml.features.count_stats import (
     COVERED_COUNTRIES, DIVISION_COUNTRY, SPI_SOURCE_TAG, _load_raw, competition_country, default_resolver,
 )
@@ -91,11 +91,13 @@ def candidate_matches(db: Session, now: datetime, tiers=ALL_TIERS) -> list[tuple
     pending = _pending_clause(now)
     by_tier: dict[int, list[Match]] = {}
     if 1 in tiers:
-        # Picks pendientes y partidos de la combinada (modelo de forma) sin liquidar.
+        # Solo los PICKS DEL DÍA pendientes (pedido del usuario el 31/10: no gastar
+        # consultas en candidatos, combinada ni medición). El resto se liquida
+        # solo si su partido ya tiene resultado por otra vía.
         by_tier[1] = db.execute(
-            select(Match).where(pending, or_(
-                exists().where(Prediction.match_id == Match.id, Prediction.settled_at.is_(None)),
-                exists().where(ComboLeg.match_id == Match.id, ComboLeg.result.is_(None))))
+            select(Match).where(pending, exists().where(
+                Prediction.match_id == Match.id, Prediction.settled_at.is_(None),
+                Prediction.is_pick_of_day.is_(True)))
             .order_by(Match.kickoff_utc)
         ).scalars().all()
     if 2 in tiers:
@@ -219,8 +221,6 @@ def main():
                         help="Peticiones a dejar sin gastar (por defecto, según la actualización del día)")
     args = parser.parse_args()
     tiers = frozenset(int(t) for t in args.tiers.split(",") if t.strip())
-    from jobs.combo_update import ensure_tables
-    ensure_tables()   # la prioridad 1 mira también la combinada
     db = SessionLocal()
     try:
         s = fetch_finished_match_data(db, args.max, tiers, args.reserve)

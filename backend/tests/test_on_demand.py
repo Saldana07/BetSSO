@@ -137,12 +137,11 @@ def test_verificacion_automatica_espera_si_hay_otra_accion(sandbox, monkeypatch)
     assert _tick(monkeypatch, _bogota(24, 18, 36), pending=[(1, object())])[0] == "lanzada"
 
 
-def test_verificacion_automatica_trae_picks_y_mercados_con_toda_la_cuota():
-    picks, colombia, overlay, settle, combo = on_demand.steps_for("verificar_auto", date(2026, 9, 24))
-    assert combo.args == ("--settle",)
-    assert picks.args == ("--tiers", "1,2", "--reserve", "0")
-    assert colombia.args == ("--tiers", "3", "--reserve", "0", "--max", str(on_demand.COLOMBIA_STATS_PER_NIGHT))
-    assert overlay.args == ("--tiers", "4", "--reserve", "0") and settle.module == "jobs.settle_predictions"
+def test_verificacion_automatica_solo_picks_del_dia():
+    """Pedido del usuario (31/10): solo los picks del día gastan consultas."""
+    picks, settle, combo = on_demand.steps_for("verificar_auto", date(2026, 9, 24))
+    assert picks.args == ("--tiers", "1", "--reserve", "0")
+    assert settle.module == "jobs.settle_predictions" and combo.args == ("--settle",)
 
 
 def test_candado(sandbox):
