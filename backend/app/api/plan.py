@@ -115,6 +115,13 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
     day_budget, prudent = ((budget // 2 if existing.prudent else budget), existing.prudent) if existing \
         else day_budget_for(budget, prev_profit)
     items = list(existing.items) if existing else []
+    if day == today and existing is not None and any(i["kind"] != "nba" for i in items):
+        # El plan es solo NBA (3/11): lo de fútbol que haya quedado de la versión
+        # anterior se quita del plan de hoy y se rearma con líneas NBA.
+        items = [i for i in items if i["kind"] == "nba"]
+        existing.items = items
+        flag_modified(existing, "items")
+        db.commit()
     if day == today:
         # Lo emitido no se toca; las líneas que salgan después se agregan con lo que quede.
         new = add_lines(_candidates(db, day, zone, settings, now), day_budget, items)
