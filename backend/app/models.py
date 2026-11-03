@@ -483,3 +483,20 @@ class ComboLeg(Base):
 
 
 COMBO_TABLES = [ComboPick.__table__, ComboLeg.__table__]
+
+
+class BankPlan(Base):
+    """Plan del día (ml/value_betting/bankroll_plan.py): reparto del presupuesto
+    diario entre los picks. Se congela al crearse con al menos una apuesta;
+    el resultado se calcula con el de cada pick."""
+    __tablename__ = "bank_plans"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, unique=True)   # día local (America/Bogota)
+    budget: Mapped[int]
+    prudent: Mapped[bool] = mapped_column(Boolean, default=False)
+    items: Mapped[list] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(TZ)
+
+
+PLAN_TABLES = [BankPlan.__table__]

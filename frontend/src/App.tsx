@@ -14,6 +14,7 @@ import {
 } from './api'
 import { ActionBar } from './components/ActionBar'
 import { ComboView } from './components/ComboView'
+import { PlanView } from './components/PlanView'
 import { CardSizeToggle, ConfidenceFilter, DayTabs } from './components/Controls'
 import { Icon } from './components/Icon'
 import { MatchDetail, type MatchRef } from './components/MatchDetail'
@@ -91,6 +92,8 @@ function App() {
   // Combinada recomendada: apartado aparte (modelo de forma, contador propio).
   const [comboView, setComboView] = useState(() => new URLSearchParams(window.location.search).get('seccion') === 'combinada')
   const [comboCount, setComboCount] = useState<number | null>(null)
+  // Plan del día: presupuesto diario repartido entre los picks (apartado aparte).
+  const [planView, setPlanView] = useState(() => new URLSearchParams(window.location.search).get('seccion') === 'plan')
   const [colombiaStatus, setColombiaStatus] = useState<ColombiaStatus | null>(null)
   const [nbaStatus, setNbaStatus] = useState<NbaStatus | null>(null)
   const [minConfidence, setMinConfidence] = useState<ConfidenceLevel | null>(null)
@@ -180,8 +183,17 @@ function App() {
       .catch(() => setComboCount(null))
   }, [refreshKey])
 
+  const openPlan = () => {
+    setPlanView(true)
+    setComboView(false)
+    const url = new URL(window.location.href)
+    url.searchParams.set('seccion', 'plan')
+    window.history.replaceState(null, '', url)
+  }
+
   const openCombo = () => {
     setComboView(true)
+    setPlanView(false)
     const url = new URL(window.location.href)
     url.searchParams.set('seccion', 'combinada')
     window.history.replaceState(null, '', url)
@@ -190,6 +202,7 @@ function App() {
   const changeScope = (next: Scope) => {
     setScope(next)
     setComboView(false)
+    setPlanView(false)
     const url = new URL(window.location.href)
     if (next === 'europa') url.searchParams.delete('seccion')
     else url.searchParams.set('seccion', next)
@@ -254,12 +267,20 @@ function App() {
         combo={comboView}
         onCombo={openCombo}
         comboMeta={comboCount != null ? { text: String(comboCount), mono: true } : null}
+        plan={planView}
+        onPlan={openPlan}
       />
 
       <div className="min-w-0 flex-1">
-        <MobileTopBar scope={scope} onScope={changeScope} status={actions.status} onReload={reload} combo={comboView} onCombo={openCombo} />
+        <MobileTopBar scope={scope} onScope={changeScope} status={actions.status} onReload={reload} combo={comboView} onCombo={openCombo} plan={planView} onPlan={openPlan} />
 
-        {comboView ? (
+        {planView ? (
+          <main className="mx-auto flex max-w-[1240px] flex-col gap-7 px-4 py-6 sm:px-8 lg:px-11 lg:py-9">
+            <PlanView dayOffset={dayOffset} onDay={setDayOffset} refreshKey={refreshKey}>
+              <ActionBar scope={scope} actions={actions} />
+            </PlanView>
+          </main>
+        ) : comboView ? (
           <main className="mx-auto flex max-w-[1240px] flex-col gap-7 px-4 py-6 sm:px-8 lg:px-11 lg:py-9">
             <ComboView dayOffset={dayOffset} onDay={setDayOffset} refreshKey={refreshKey}>
               <ActionBar scope={scope} actions={actions} />

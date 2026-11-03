@@ -8,6 +8,8 @@ from app.api.actions import start_evening_verifier
 from app.api.combos import router as combos_router
 from app.api.likely import router as likely_router
 from app.api.model_lines import router as model_lines_router
+from app.api.plan import ensure_tables as ensure_plan_tables
+from app.api.plan import router as plan_router
 from app.api.real_odds import router as real_odds_router
 from app.api.nba import router as nba_router
 from app.api.predictions import router as predictions_router
@@ -17,6 +19,7 @@ from jobs.combo_update import ensure_tables as ensure_combo_tables
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_combo_tables()   # tablas de la combinada (apartado aparte)
+    ensure_plan_tables()    # plan del día
     # Verificación automática antes de que se renueve la cuota (ver actions.py).
     stop = start_evening_verifier()
     yield
@@ -40,6 +43,7 @@ app.include_router(combos_router)
 app.include_router(likely_router)
 app.include_router(real_odds_router)
 app.include_router(model_lines_router)
+app.include_router(plan_router)
 
 
 @app.get("/health")

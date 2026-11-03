@@ -1,0 +1,225 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { getPlan, localDay } from '../api'
+import { dayDate, dayLabel, dayTitle, type DayOffset } from '../format'
+import type { DayPlan, PlanItem } from '../types'
+import { DayTabs } from './Controls'
+import { Icon } from './Icon'
+import { formatMarket, formatSelection } from './MarketLabel'
+
+const cop = (v: number) => v.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
+const signedCop = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${cop(Math.abs(v))}`
+
+function time(iso: string): string {
+  return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+}
+
+/** Un consejo según cómo va el día y el mes (gestión emocional y prudencia). */
+function discipline(plan: DayPlan): string {
+  if (plan.prudent) return 'Vas en pérdida este mes: hoy se apuesta la mitad. No persigas lo perdido; el plan se recupera con constancia, no subiendo montos.'
+  if (!plan.items.length) return 'Hoy no hay apuestas con ventaja: no apostar también es una decisión ganadora. El presupuesto de hoy no se acumula para mañana.'
+  if (plan.month.profit > 0) return 'Vas ganando en el mes: no subas el presupuesto diario por la racha. Las rachas buenas también se acaban.'
+  const tips = [
+    'Apuesta exactamente lo asignado, ni un peso más. Si pierdes, no busques recuperarlo en otro partido.',
+    'Revisa la cuota en tu casa antes de apostar: si bajó de la indicada, la ventaja puede haber desaparecido.',
+    'Una apuesta perdida no cambia el plan: se juzga a fin de mes, no partido a partido.',
+  ]
+  return tips[new Date(plan.day).getDate() % tips.length]
+}
+
+function Option({ item, index }: { item: PlanItem; index: number }) {
+  const teams = { home: item.home, away: item.away }
+  const line = formatSelection(item.market, item.selection, teams)
+  return (
+    <article className="cyber-card flex flex-col gap-3 rounded-2xl p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex size-7 items-center justify-center rounded-lg bg-gold font-mono text-sm font-black text-ink-950">{index + 1}</span>
+        <h3 className="m-0 min-w-0 flex-1 text-base font-bold text-fg">
+          Opción {index + 1}: {item.player ? `${item.player} · ` : ''}
+          {line}
+        </h3>
+        <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${item.validated ? 'border-win/40 text-win' : 'border-ink-500 text-muted'}`}>
+          {item.section}
+          {item.validated ? ' · validado' : ' · experimental'}
+        </span>
+      </div>
+      <dl className="m-0 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted">Partido / Competición</dt>
+          <dd className="m-0 text-fg-2">
+            {item.home} vs {item.away} · {item.league} · <span className="font-mono">{time(item.kickoff)}</span>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Mercado / Línea</dt>
+          <dd className="m-0 text-fg-2">
+            {formatMarket(item.market)} · {line}
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Cuota</dt>
+          <dd className="m-0 font-mono text-lg font-bold text-fg">
+            {item.odds.toFixed(2)} <span className="text-xs font-normal text-muted">{item.bookmaker}</span>
+          </dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted">Asignación (stake)</dt>
+          <dd className="m-0 font-mono text-lg font-bold text-gold">
+            {cop(item.stake)} <span className="text-xs font-normal text-muted">({item.units} {item.units === 1 ? 'unidad' : 'unidades'})</span>
+          </dd>
+        </div>
+      </dl>
+      <p className="m-0 text-sm leading-relaxed text-muted">
+        <strong className="text-fg-2">Justificación: </strong>
+        {item.justification}
+      </p>
+    </article>
+  )
+}
+
+/** Apartado "Plan del día": presupuesto diario repartido entre los picks. */
+export function PlanView({ dayOffset, onDay, refreshKey, children }: {
+  dayOffset: DayOffset
+  onDay: (d: DayOffset) => void
+  refreshKey: number
+  children?: ReactNode
+}) {
+  const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; plan: DayPlan }>({ status: 'loading' })
+  const day = localDay(dayOffset)
+
+  useEffect(() => {
+    let alive = true
+    setState({ status: 'loading' })
+    getPlan(day)
+      .then((plan) => alive && setState({ status: 'ready', plan }))
+      .catch((err) => alive && setState({ status: 'error', message: err.message ?? 'No se pudo conectar con la API' }))
+    return () => {
+      alive = false
+    }
+  }, [day, refreshKey])
+
+  return (
+    <>
+      <header className="flex flex-wrap items-end justify-between gap-5">
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold tracking-[0.14em] text-gold uppercase">Plan de apuestas del día · gestión de banca</span>
+          <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <h1 className="m-0 font-display text-5xl leading-none font-extrabold tracking-tight sm:text-[56px]">{dayTitle(dayOffset)}</h1>
+            <span className="text-[17px] text-muted">{dayDate(dayOffset)}</span>
+          </div>
+        </div>
+        <DayTabs value={dayOffset} onChange={onDay} />
+      </header>
+      {children}
+
+      {state.status === 'loading' && (
+        <div className="flex min-h-60 items-center justify-center rounded-3xl border border-ink-600 bg-ink-850 text-sm text-muted">
+          Armando el plan de {dayLabel(dayOffset)}...
+        </div>
+      )}
+      {state.status === 'error' && (
+        <div className="rounded-3xl border border-loss-line bg-loss/5 p-6 text-sm text-fg-2">
+          No se pudo cargar el plan: {state.message}. Si acabas de actualizar, reinicia el backend (start.bat).
+        </div>
+      )}
+      {state.status === 'ready' && <PlanBody plan={state.plan} />}
+    </>
+  )
+}
+
+function PlanBody({ plan }: { plan: DayPlan }) {
+  const m = plan.month
+  return (
+    <>
+      <section aria-label="Presupuesto" className="grid gap-3 sm:grid-cols-3">
+        <div className="cyber-card flex flex-col gap-1 rounded-2xl px-5 py-4">
+          <span className="text-xs font-semibold tracking-wider text-muted uppercase">Presupuesto disponible hoy</span>
+          <span className="font-mono text-2xl font-bold text-fg">{cop(plan.day_budget)}</span>
+          {plan.prudent && <span className="text-xs text-warn">Modo prudente: la mitad, por el freno de pérdidas del mes</span>}
+        </div>
+        <div className="cyber-card flex flex-col gap-1 rounded-2xl px-5 py-4">
+          <span className="text-xs font-semibold tracking-wider text-muted uppercase">Meta del día (ganancia esperada)</span>
+          <span className="font-mono text-2xl font-bold text-lime">{signedCop(plan.expected_profit)}</span>
+          <span className="text-xs text-muted">Promedio esperado según el sistema, no una promesa</span>
+        </div>
+        <div className="cyber-card flex flex-col gap-1 rounded-2xl px-5 py-4">
+          <span className="text-xs font-semibold tracking-wider text-muted uppercase">Mes en curso</span>
+          <span className={`font-mono text-2xl font-bold ${m.profit > 0 ? 'text-win' : m.profit < 0 ? 'text-loss' : 'text-fg'}`}>{signedCop(m.profit)}</span>
+          <span className="text-xs text-muted">
+            {m.days} {m.days === 1 ? 'día' : 'días'} con plan · apostado {cop(m.staked)}
+            {m.roi != null ? ` · rendimiento ${m.roi > 0 ? '+' : ''}${(m.roi * 100).toFixed(1)} %` : ''}
+          </span>
+        </div>
+      </section>
+
+      <section aria-label="Selección de líneas recomendadas" className="flex flex-col gap-3">
+        <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Selección de líneas recomendadas (picks del día)</h2>
+        {plan.items.length ? (
+          plan.items.map((item, i) => <Option key={`${item.kind}-${item.ref_id}`} item={item} index={i} />)
+        ) : (
+          <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-ink-500 bg-ink-850 p-8 text-center">
+            <Icon name="ticketOff" size={28} className="text-faint" />
+            <p className="m-0 font-bold text-fg">Hoy no se apuesta</p>
+            <p className="m-0 max-w-lg text-sm text-muted">
+              No hay picks del día con ventaja en tus casas, o sus partidos ya empezaron. El plan solo usa picks del sistema; sin ellos,
+              guardar el presupuesto es la mejor jugada.
+            </p>
+          </div>
+        )}
+      </section>
+
+      {plan.items.length > 0 && (
+        <section aria-label="Proyección y gestión de riesgo" className="flex flex-col gap-3 rounded-3xl border border-ink-600 bg-ink-850 p-5">
+          <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Proyección y gestión de riesgo</h2>
+          <dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <dt className="text-xs text-muted">Inversión total hoy</dt>
+              <dd className="m-0 font-mono text-lg font-bold text-fg">{cop(plan.total_stake)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Retorno si salen todas</dt>
+              <dd className="m-0 font-mono text-lg font-bold text-fg">{cop(plan.potential_return)}</dd>
+              <dd className="m-0 text-xs text-muted">ganancia {signedCop(plan.potential_return - plan.total_stake)}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Nivel de riesgo del día</dt>
+              <dd className="m-0 font-mono text-lg font-bold text-fg">{plan.risk}</dd>
+            </div>
+            <div>
+              <dt className="text-xs text-muted">Resultado del día</dt>
+              <dd className={`m-0 font-mono text-lg font-bold ${plan.profit == null ? 'text-muted' : plan.profit >= 0 ? 'text-win' : 'text-loss'}`}>
+                {plan.profit == null ? 'Pendiente' : signedCop(plan.profit)}
+              </dd>
+            </div>
+          </dl>
+        </section>
+      )}
+
+      <p className="m-0 flex items-start gap-2 rounded-2xl border border-warn-line bg-warn-bg px-4 py-3 text-sm leading-relaxed text-warn-fg">
+        <Icon name="alert" size={16} className="mt-0.5 shrink-0" />
+        <span>
+          <strong>Consejo de disciplina: </strong>
+          {discipline(plan)} Freno del mes: si las pérdidas llegan a {cop(-m.stop_loss)}, el plan baja a la mitad. Recuerda que el CLV todavía
+          no confirma que el sistema le gane a la casa: estas cifras son estimaciones, no ganancias aseguradas.
+        </span>
+      </p>
+
+      {plan.history.length > 0 && (
+        <section aria-label="Días del mes" className="flex flex-col gap-2">
+          <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Camino a fin de mes</h2>
+          <ul className="m-0 flex list-none flex-col divide-y divide-ink-700 rounded-2xl border border-ink-600 bg-ink-850 p-0">
+            {plan.history.map((h) => (
+              <li key={h.day} className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm">
+                <span className="font-mono text-muted">{h.day}</span>
+                <span className="text-fg-2">
+                  apostado {cop(h.stake)} · {h.won} ganadas, {h.lost} perdidas{h.pending ? `, ${h.pending} pendientes` : ''}
+                </span>
+                <span className="grow" />
+                <span className={`font-mono font-semibold ${h.profit > 0 ? 'text-win' : h.profit < 0 ? 'text-loss' : 'text-muted'}`}>{signedCop(h.profit)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
+  )
+}

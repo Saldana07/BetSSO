@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     # (ml/ingestion/sync_odds.py: Colombia, ligas con mercados de conteo en las
     # casas del usuario, el resto).
     odds_daily_budget: int = 30
+    # Plan del día: presupuesto máximo diario de apuestas del usuario (COP).
+    daily_budget_cop: int = 30000
     # EV mínimo para que algo cuente como pick. Un +0.7% no es una recomendación:
     # no cubre ni el movimiento normal de la línea. Coincide con el piso de "MEDIA".
     min_pick_ev: float = 0.02

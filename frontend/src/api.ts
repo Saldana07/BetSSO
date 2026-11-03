@@ -7,6 +7,7 @@ import type {
   MatchMarkets,
   ColombiaStatus,
   ComboDay,
+  DayPlan,
   LikelyResponse,
   ModelLines,
   RealOddsCheck,
@@ -167,4 +168,9 @@ export function getRealOddsCheck(scope: 'europa' | 'colombia'): Promise<RealOdds
 /** Contador de la línea más probable según el modelo y según el mercado. */
 export function getModelLines(scope: Scope): Promise<ModelLines> {
   return getJson<ModelLines>(withParams('/api/model-lines', { scope }))
+}
+
+/** Plan del día: reparto del presupuesto diario entre los picks. */
+export function getPlan(day?: string): Promise<DayPlan> {
+  return getJson<DayPlan>(withParams('/api/plan', { day, tz: LOCAL_TZ }))
 }

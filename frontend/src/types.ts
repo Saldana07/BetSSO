@@ -576,3 +576,52 @@ export interface ModelLines {
   model: LineRecord
   market: LineRecord
 }
+
+// --- Plan del día (presupuesto diario) ---------------------------------------------
+
+export interface PlanItem {
+  kind: 'futbol' | 'nba'
+  ref_id: number
+  section: string
+  league: string
+  home: string
+  away: string
+  kickoff: string
+  market: string
+  selection: string
+  player?: string | null
+  bookmaker?: string | null
+  odds: number
+  probability: number
+  implied: number
+  ev: number
+  validated: boolean
+  units: number
+  stake: number
+  justification: string
+}
+
+export interface PlanDayRecord {
+  day: string
+  stake: number
+  profit: number
+  won: number
+  lost: number
+  pending: number
+}
+
+export interface DayPlan {
+  day: string
+  budget: number
+  day_budget: number
+  prudent: boolean
+  frozen: boolean
+  items: PlanItem[]
+  total_stake: number
+  potential_return: number
+  expected_profit: number
+  risk: string
+  profit: number | null
+  month: { profit: number; staked: number; roi: number | null; days: number; stop_loss: number }
+  history: PlanDayRecord[]
+}
