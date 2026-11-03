@@ -16,7 +16,9 @@ function time(iso: string): string {
 /** Un consejo según cómo va el día y el mes (gestión emocional y prudencia). */
 function discipline(plan: DayPlan): string {
   if (plan.prudent) return 'Vas en pérdida este mes: hoy se apuesta la mitad. No persigas lo perdido; el plan se recupera con constancia, no subiendo montos.'
-  if (!plan.items.length) return 'Hoy no hay apuestas con ventaja: no apostar también es una decisión ganadora. El presupuesto de hoy no se acumula para mañana.'
+  if (plan.yesterday && plan.yesterday.profit < 0)
+    return 'Ayer se perdió: hoy NO se sube el monto para recuperar. Subir después de perder no cambia la probabilidad de ganar y agranda las malas rachas; se recupera jugando solo líneas con ventaja.'
+  if (!plan.items.length) return 'Hoy no hay líneas NBA con ventaja: no apostar también es una decisión ganadora. El presupuesto de hoy no se acumula para mañana.'
   if (plan.month.profit > 0) return 'Vas ganando en el mes: no subas el presupuesto diario por la racha. Las rachas buenas también se acaban.'
   const tips = [
     'Apuesta exactamente lo asignado, ni un peso más. Si pierdes, no busques recuperarlo en otro partido.',
@@ -39,7 +41,6 @@ function Option({ item, index }: { item: PlanItem; index: number }) {
         </h3>
         <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${item.validated ? 'border-win/40 text-win' : 'border-ink-500 text-muted'}`}>
           {item.section}
-          {item.validated ? ' · validado' : ' · experimental'}
         </span>
       </div>
       <dl className="m-0 grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
@@ -64,7 +65,7 @@ function Option({ item, index }: { item: PlanItem; index: number }) {
         <div>
           <dt className="text-xs text-muted">Asignación (stake)</dt>
           <dd className="m-0 font-mono text-lg font-bold text-gold">
-            {cop(item.stake)} <span className="text-xs font-normal text-muted">({item.units} {item.units === 1 ? 'unidad' : 'unidades'})</span>
+            {cop(item.stake)} <span className="text-xs font-normal text-muted">({Math.round((item.stake / 30000) * 100)} % del presupuesto)</span>
           </dd>
         </div>
       </dl>
@@ -101,7 +102,7 @@ export function PlanView({ dayOffset, onDay, refreshKey, children }: {
     <>
       <header className="flex flex-wrap items-end justify-between gap-5">
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold tracking-[0.14em] text-gold uppercase">Plan de apuestas del día · gestión de banca</span>
+          <span className="text-xs font-semibold tracking-[0.14em] text-gold uppercase">Plan de apuestas NBA · gestión de banca</span>
           <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
             <h1 className="m-0 font-display text-5xl leading-none font-extrabold tracking-tight sm:text-[56px]">{dayTitle(dayOffset)}</h1>
             <span className="text-[17px] text-muted">{dayDate(dayOffset)}</span>
@@ -130,6 +131,28 @@ function PlanBody({ plan }: { plan: DayPlan }) {
   const m = plan.month
   return (
     <>
+      {(plan.yesterday || plan.recovery) && (
+        <section aria-label="Ayer y recuperación" className="flex flex-col gap-1 rounded-2xl border border-ink-600 bg-ink-850 px-5 py-4 text-sm text-fg-2">
+          {plan.yesterday && (
+            <span>
+              <strong>Ayer:</strong> apostado {cop(plan.yesterday.stake)} · {plan.yesterday.won} ganadas, {plan.yesterday.lost} perdidas
+              {plan.yesterday.pending ? `, ${plan.yesterday.pending} pendientes` : ''} ·{' '}
+              <span className={`font-mono font-semibold ${plan.yesterday.profit > 0 ? 'text-win' : plan.yesterday.profit < 0 ? 'text-loss' : 'text-muted'}`}>
+                {signedCop(plan.yesterday.profit)}
+              </span>
+            </span>
+          )}
+          {plan.recovery && (
+            <span>
+              <strong>Por recuperar en el mes:</strong> {cop(plan.recovery.deficit)}.{' '}
+              {plan.recovery.days_at_today_rate
+                ? `Con la ventaja esperada de hoy, unos ${plan.recovery.days_at_today_rate} días de plan, sin subir montos.`
+                : 'Hoy no hay ventaja esperada para recuperar: mejor no forzar apuestas.'}
+            </span>
+          )}
+        </section>
+      )}
+
       <section aria-label="Presupuesto" className="grid gap-3 sm:grid-cols-3">
         <div className="cyber-card flex flex-col gap-1 rounded-2xl px-5 py-4">
           <span className="text-xs font-semibold tracking-wider text-muted uppercase">Presupuesto disponible hoy</span>
@@ -152,16 +175,16 @@ function PlanBody({ plan }: { plan: DayPlan }) {
       </section>
 
       <section aria-label="Selección de líneas recomendadas" className="flex flex-col gap-3">
-        <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Selección de líneas recomendadas (picks del día)</h2>
+        <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Líneas NBA recomendadas ({plan.items.length})</h2>
         {plan.items.length ? (
           plan.items.map((item, i) => <Option key={`${item.kind}-${item.ref_id}`} item={item} index={i} />)
         ) : (
           <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-ink-500 bg-ink-850 p-8 text-center">
             <Icon name="ticketOff" size={28} className="text-faint" />
-            <p className="m-0 font-bold text-fg">Hoy no se apuesta</p>
+            <p className="m-0 font-bold text-fg">Hoy no se apuesta (todavía)</p>
             <p className="m-0 max-w-lg text-sm text-muted">
-              No hay picks del día con ventaja en tus casas, o sus partidos ya empezaron. El plan solo usa picks del sistema; sin ellos,
-              guardar el presupuesto es la mejor jugada.
+              No hay líneas NBA con ventaja en Betano o Bwin, o sus partidos ya empezaron. Betano publica las líneas en la tarde: trae
+              las cuotas con «Cuotas Betano / Pinnacle (NBA)» y vuelve aquí; las que salgan se agregan al plan.
             </p>
           </div>
         )}

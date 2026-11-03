@@ -1,5 +1,6 @@
-"""Apartado "Plan del día": reparto del presupuesto diario entre los picks del
-día (ml/value_betting/bankroll_plan.py) y su seguimiento en el mes."""
+"""Apartado "Plan del día" (solo NBA): reparto del presupuesto diario entre las
+líneas NBA con ventaja (ml/value_betting/bankroll_plan.py) y su seguimiento
+en el mes."""
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
@@ -7,17 +8,16 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import Settings, get_settings
 from app.database import Base, engine, get_db
-from app.models import PLAN_TABLES, BankPlan, Match, NbaGame, NbaPrediction, Prediction
-from ml.value_betting.bankroll_plan import Candidate, build_plan, settle_items
+from app.models import PLAN_TABLES, BankPlan, NbaGame, NbaPrediction
+from ml.value_betting.bankroll_plan import (
+    Candidate, add_lines, day_budget_for, recovery, settle_items, summarize,
+)
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
-
-# Deportes del plan. Pedido del usuario (3/11): solo NBA (equipos y jugadores).
-# Para volver a incluir el fútbol: ("futbol", "nba").
-PLAN_SPORTS = ("nba",)
 
 
 def ensure_tables() -> None:
@@ -38,7 +38,7 @@ class PlanResponse(BaseModel):
     budget: int
     day_budget: int
     prudent: bool
-    frozen: bool                 # ya emitido: no cambia aunque salgan picks nuevos
+    frozen: bool                 # ya emitido: lo emitido no cambia (solo se agregan líneas nuevas)
     items: list[dict]
     total_stake: int
     potential_return: float
@@ -46,6 +46,8 @@ class PlanResponse(BaseModel):
     risk: str
     profit: float | None         # del día, cuando hay resultados
     month: dict                  # apostado, ganancia, rendimiento, días
+    recovery: dict | None        # cuánto va el mes en contra y en cuántos días se recupera
+    yesterday: PlanDay | None
     history: list[PlanDay]
 
 
@@ -55,48 +57,42 @@ def _bounds(day: date, zone: ZoneInfo) -> tuple[datetime, datetime]:
 
 
 def _candidates(db: Session, day: date, zone: ZoneInfo, settings: Settings, now: datetime) -> list[Candidate]:
+    """Todas las líneas NBA del día que pasaron la regla de precio (picks y demás
+    candidatos), de equipos y de jugadores, en las casas del usuario y sin empezar."""
     from jobs.nba_props import parse_props_market, player_names
 
     start, end = _bounds(day, zone)
-    out: list[Candidate] = []
-    for p in [] if "futbol" not in PLAN_SPORTS else db.execute(select(Prediction).join(Match, Match.id == Prediction.match_id).where(
-            Prediction.is_pick_of_day.is_(True), Match.kickoff_utc >= max(start, now), Match.kickoff_utc < end,
-            Prediction.model_version.in_([settings.model_version, settings.colombia_model_version]))).scalars():
-        colombia = p.model_version == settings.colombia_model_version
-        out.append(Candidate(
-            kind="futbol", ref_id=p.id, event=f"F{p.match_id}", section="Colombia" if colombia else "Europa",
-            league=p.match.league.name, home=p.match.home_team.name, away=p.match.away_team.name,
-            kickoff=p.match.kickoff_utc.isoformat(), market=p.market, selection=p.selection, player=None,
-            bookmaker=p.bookmaker, odds=float(p.bookmaker_odds), probability=float(p.model_probability),
-            implied=float(p.implied_probability), ev=float(p.expected_value), validated=not colombia))
     preds = db.execute(select(NbaPrediction).join(NbaGame, NbaGame.id == NbaPrediction.game_id).where(
-        NbaPrediction.is_pick_of_day.is_(True), NbaGame.tipoff_utc >= max(start, now), NbaGame.tipoff_utc < end,
+        NbaGame.tipoff_utc >= max(start, now), NbaGame.tipoff_utc < end,
         NbaPrediction.model_version.in_([settings.nba_model_version, settings.nba_props_model_version]))).scalars().all()
     names = player_names(db, {pp[0] for p in preds if (pp := parse_props_market(p.market))})
+    out = []
     for p in preds:
+        if not settings.bookmaker_allowed(p.bookmaker) or float(p.expected_value) <= 0:
+            continue
         prop = parse_props_market(p.market)
         out.append(Candidate(
-            kind="nba", ref_id=p.id, event=f"N{p.game_id}", section="NBA jugadores" if prop else "NBA",
-            league="NBA", home=p.game.home_team.name, away=p.game.away_team.name, kickoff=p.game.tipoff_utc.isoformat(),
-            market=p.market, selection=p.selection, player=names.get(prop[0]) if prop else None, bookmaker=p.bookmaker,
-            odds=float(p.bookmaker_odds), probability=float(p.model_probability),
-            implied=float(p.implied_probability), ev=float(p.expected_value), validated=False))
-    return [c for c in out if settings.bookmaker_allowed(c.bookmaker) and c.ev > 0]
+            kind="nba", ref_id=p.id, event=f"N{p.game_id}", group=f"P{prop[0]}" if prop else None,
+            section="NBA jugadores" if prop else "NBA", league="NBA", home=p.game.home_team.name,
+            away=p.game.away_team.name, kickoff=p.game.tipoff_utc.isoformat(), market=p.market, selection=p.selection,
+            player=names.get(prop[0]) if prop else None, bookmaker=p.bookmaker, odds=float(p.bookmaker_odds),
+            probability=float(p.model_probability), implied=float(p.implied_probability),
+            ev=float(p.expected_value), validated=False))
+    return out
 
 
 def _results(db: Session, plans: list[BankPlan]) -> dict[tuple[str, int], bool | None]:
-    ids = {"futbol": set(), "nba": set()}
-    for plan in plans:
-        for i in plan.items:
-            ids[i["kind"]].add(i["ref_id"])
-    out: dict[tuple[str, int], bool | None] = {}
-    if ids["futbol"]:
-        for pid, win in db.execute(select(Prediction.id, Prediction.is_win).where(Prediction.id.in_(ids["futbol"]))).all():
-            out[("futbol", pid)] = win
-    if ids["nba"]:
-        for pid, win in db.execute(select(NbaPrediction.id, NbaPrediction.is_win).where(NbaPrediction.id.in_(ids["nba"]))).all():
-            out[("nba", pid)] = win
-    return out
+    ids = {i["ref_id"] for plan in plans for i in plan.items if i["kind"] == "nba"}
+    if not ids:
+        return {}
+    return {("nba", pid): win for pid, win in db.execute(
+        select(NbaPrediction.id, NbaPrediction.is_win).where(NbaPrediction.id.in_(ids))).all()}
+
+
+def _day_record(mp: BankPlan, results) -> PlanDay:
+    profit, won, pending = settle_items(mp.items, results)
+    return PlanDay(day=mp.day, stake=sum(i["stake"] for i in mp.items), profit=profit, won=won,
+                   lost=len(mp.items) - won - pending, pending=pending)
 
 
 @router.get("", response_model=PlanResponse)
@@ -106,47 +102,47 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
     now = datetime.now(timezone.utc)
     today = now.astimezone(zone).date()
     day = day or today
-    month_start = day.replace(day=1)
-    month_plans = db.execute(select(BankPlan).where(BankPlan.day >= month_start, BankPlan.day <= day)
+    month_plans = db.execute(select(BankPlan).where(BankPlan.day >= day.replace(day=1), BankPlan.day <= day)
                              .order_by(BankPlan.day)).scalars().all()
-    results = _results(db, month_plans)
-    history = []
-    for mp in month_plans:
-        profit, won, pending = settle_items(mp.items, results)
-        history.append(PlanDay(day=mp.day, stake=sum(i["stake"] for i in mp.items), profit=profit, won=won,
-                               lost=len(mp.items) - won - pending, pending=pending))
+    # Ayer puede ser del mes anterior.
+    prev = db.execute(select(BankPlan).where(BankPlan.day == day - timedelta(days=1))).scalar_one_or_none()
+    results = _results(db, month_plans + ([prev] if prev else []))
+    history = [_day_record(mp, results) for mp in month_plans]
     prev_profit = sum(h.profit for h in history if h.day < day)
 
     existing = next((mp for mp in month_plans if mp.day == day), None)
-    if existing is not None:
-        built = build_plan([], existing.budget, 0)   # solo para la forma; los ítems son los congelados
-        items = existing.items
-        built.update(items=items, day_budget=sum(i["stake"] for i in items) if existing.prudent else existing.budget,
-                     prudent=existing.prudent, total_stake=sum(i["stake"] for i in items),
-                     potential_return=sum(i["stake"] * i["odds"] for i in items),
-                     expected_profit=sum(i["stake"] * i["ev"] for i in items),
-                     risk="Bajo" if items and sum(i["stake"] for i in items) <= existing.budget / 2
-                     and all(i["validated"] for i in items) else "Moderado")
-        frozen = True
-    else:
-        built = build_plan(_candidates(db, day, zone, settings, now) if day >= today else [],
-                           settings.daily_budget_cop, prev_profit)
-        frozen = False
-        if built["items"] and day == today:   # se emite: desde aquí no cambia
-            db.add(BankPlan(day=day, budget=built["budget"], prudent=built["prudent"], items=built["items"],
-                            created_at=now))
+    budget = existing.budget if existing else settings.daily_budget_cop
+    day_budget, prudent = ((budget // 2 if existing.prudent else budget), existing.prudent) if existing \
+        else day_budget_for(budget, prev_profit)
+    items = list(existing.items) if existing else []
+    if day == today:
+        # Lo emitido no se toca; las líneas que salgan después se agregan con lo que quede.
+        new = add_lines(_candidates(db, day, zone, settings, now), day_budget, items)
+        if new:
+            items += new
+            if existing is None:
+                existing = BankPlan(day=day, budget=budget, prudent=prudent, items=items, created_at=now)
+                db.add(existing)
+            else:
+                existing.items = items
+                flag_modified(existing, "items")
             db.commit()
-            frozen = True
+            month_plans = [mp for mp in month_plans if mp.day != day] + [existing]
+            history = [h for h in history if h.day != day] + [_day_record(existing, results)]
+    elif day > today:
+        items = add_lines(_candidates(db, day, zone, settings, now), day_budget)   # adelanto, sin guardar
+    plan = summarize(items, budget, day_budget, prudent)
+
     today_hist = next((h for h in history if h.day == day), None)
     staked = sum(h.stake for h in history)
-    settled = sum(i["stake"] for mp in month_plans for i in mp.items
-                  if results.get((i["kind"], i["ref_id"])) is not None)
+    settled = sum(i["stake"] for mp in month_plans for i in mp.items if results.get((i["kind"], i["ref_id"])) is not None)
     month_profit = sum(h.profit for h in history)
     return PlanResponse(
-        day=day, frozen=frozen, **{k: built[k] for k in ("budget", "day_budget", "prudent", "items", "total_stake",
-                                                         "potential_return", "expected_profit", "risk")},
-        profit=today_hist.profit if today_hist and today_hist.pending < len(built["items"]) else None,
+        day=day, frozen=existing is not None, **plan,
+        profit=today_hist.profit if today_hist and today_hist.won + today_hist.lost > 0 else None,
         month={"profit": month_profit, "staked": staked, "roi": month_profit / settled if settled else None,
                "days": len(history), "stop_loss": -2 * settings.daily_budget_cop},
+        recovery=recovery(prev_profit, plan["expected_profit"]),
+        yesterday=_day_record(prev, results) if prev else None,
         history=history,
     )
