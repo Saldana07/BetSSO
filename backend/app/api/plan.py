@@ -15,6 +15,10 @@ from ml.value_betting.bankroll_plan import Candidate, build_plan, settle_items
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
 
+# Deportes del plan. Pedido del usuario (3/11): solo NBA (equipos y jugadores).
+# Para volver a incluir el fútbol: ("futbol", "nba").
+PLAN_SPORTS = ("nba",)
+
 
 def ensure_tables() -> None:
     Base.metadata.create_all(engine, tables=PLAN_TABLES)
@@ -55,7 +59,7 @@ def _candidates(db: Session, day: date, zone: ZoneInfo, settings: Settings, now:
 
     start, end = _bounds(day, zone)
     out: list[Candidate] = []
-    for p in db.execute(select(Prediction).join(Match, Match.id == Prediction.match_id).where(
+    for p in [] if "futbol" not in PLAN_SPORTS else db.execute(select(Prediction).join(Match, Match.id == Prediction.match_id).where(
             Prediction.is_pick_of_day.is_(True), Match.kickoff_utc >= max(start, now), Match.kickoff_utc < end,
             Prediction.model_version.in_([settings.model_version, settings.colombia_model_version]))).scalars():
         colombia = p.model_version == settings.colombia_model_version
