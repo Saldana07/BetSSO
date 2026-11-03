@@ -220,3 +220,13 @@ def test_referencia_de_precio_nunca_es_la_propia_casa():
     assert line_gap("SPREAD_-4.5", 6.0, 220) == pytest.approx(1.5)
     assert line_gap("TOTAL_224.5", 0, 221.0) == pytest.approx(3.5)
     assert line_gap("ML", 3.0, 220) is None
+
+
+def test_api_de_baloncesto_solo_hasta_manana_en_utc():
+    from datetime import datetime, timezone
+    from jobs.nba_update import apisports_reachable
+    now = datetime(2026, 11, 3, 23, 30, tzinfo=timezone.utc)          # 18:30 en Colombia
+    assert apisports_reachable(datetime(2026, 11, 4, 23, 0, tzinfo=timezone.utc), now)
+    assert not apisports_reachable(datetime(2026, 11, 5, 0, 0, tzinfo=timezone.utc), now)   # 19:00 del 4/11 en Colombia
+    assert apisports_reachable(datetime(2026, 11, 5, 0, 0, tzinfo=timezone.utc),
+                               datetime(2026, 11, 4, 0, 1, tzinfo=timezone.utc))              # abre a las 19:00

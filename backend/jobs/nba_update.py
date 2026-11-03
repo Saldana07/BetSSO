@@ -110,6 +110,10 @@ def fetch_espn_live(db: Session, games: list[NbaGame], now: datetime) -> int:
     return n
 
 
+def apisports_reachable(tipoff: datetime, now: datetime) -> bool:
+    return tipoff.astimezone(timezone.utc).date() <= now.astimezone(timezone.utc).date() + timedelta(days=1)
+
+
 def fetch_apisports_live(db: Session, games: list[NbaGame], now: datetime) -> str:
     path = api_usage.BASKETBALL_USAGE_PATH
     budget = DAILY_LIMIT - api_usage.used_today(path)
@@ -121,6 +125,13 @@ def fetch_apisports_live(db: Session, games: list[NbaGame], now: datetime) -> st
     todo = [g for g in games if g.id not in fresh]
     if not todo:
         return "las cuotas de Betano/Pinnacle tienen menos de 2 horas: no se repiten"
+    # El plan gratis solo deja ayer, hoy y mañana en UTC: un partido de las 19:00
+    # de Colombia del día siguiente ya es pasado mañana en UTC y la API lo rechaza.
+    reachable = [g for g in todo if apisports_reachable(g.tipoff_utc, now)]
+    if not reachable:
+        return ("la API de baloncesto aún no deja consultar estos partidos (plan gratis: hasta mañana en UTC); "
+                "se abre a las 19:00 de Colombia. No se gastaron consultas")
+    todo = reachable
     fetched = props = unparsed = 0
     with sources.BasketballClient() as client:
         need_ids = [g for g in todo if g.apisports_game_id is None]
