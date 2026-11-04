@@ -1,12 +1,14 @@
 """Plan del día (NBA): monto por ventaja, tope diario, diversificación, agregar sin tocar lo emitido, recuperación."""
 from ml.value_betting.bankroll_plan import (
-    MAX_PER_LINE, MIN_STAKE, Candidate, add_lines, day_budget_for, recovery, settle_items, stake_for, summarize,
+    MAX_PER_LINE, MIN_STAKE, Candidate, add_lines, as_candidate, day_budget_for, has_repeated_lines, line_family,
+    recovery, settle_items, stake_for, summarize,
 )
 
 
-def cand(i, ev, game="N1", player=None, odds=1.9):
+def cand(i, ev, game="N1", player=None, odds=1.9, market=None):
+    market = market or (f"P{i}_PTS_20.5" if player else "TOTAL_220.5")
     return Candidate(kind="nba", ref_id=i, event=game, group=player, section="NBA jugadores" if player else "NBA",
-                     league="NBA", home="A", away="B", kickoff="", market="TOTAL_220.5", selection="OVER",
+                     league="NBA", home="A", away="B", kickoff="", market=market, selection="OVER",
                      player=player, bookmaker="Betano", odds=odds, probability=(1 + ev) / odds, implied=1 / odds,
                      ev=ev, validated=False)
 
@@ -28,9 +30,22 @@ def test_las_lineas_que_haya_sin_pasar_el_presupuesto():
 
 def test_diversificacion():
     lines = [cand(1, 0.05, player="P9"), cand(2, 0.04, player="P9"),      # mismo jugador
-             cand(3, 0.05, game="N2"), cand(4, 0.04, game="N2"), cand(5, 0.03, game="N2")]   # 3 del mismo partido
+             cand(3, 0.05, game="N2", player="P1"), cand(4, 0.04, game="N2", player="P2"),
+             cand(5, 0.03, game="N2", player="P3")]                        # 3 del mismo partido
     got = {i["ref_id"] for i in add_lines(lines, 30000)}
     assert got == {1, 3, 4}
+
+
+def test_lineas_casi_iguales_del_mismo_partido_no_se_repiten():
+    lines = [cand(1, 0.046, market="TOTAL_234.5"), cand(2, 0.045, market="TOTAL_233.5"),
+             cand(3, 0.03, market="SPREAD_-5.5"), cand(4, 0.02, market="ML")]
+    got = add_lines(lines, 30000)
+    assert {i["ref_id"] for i in got} == {1, 3}                              # la de más ventaja de cada mercado
+    assert line_family("SPREAD_-5.5") == line_family("ML") != line_family("TOTAL_233.5")
+    assert has_repeated_lines([{"event": "N1", "market": "TOTAL_233.5"}, {"event": "N1", "market": "TOTAL_234.5"}])
+    assert not has_repeated_lines(got)
+    rebuilt = add_lines([as_candidate(i) for i in got], 30000)
+    assert [i["ref_id"] for i in rebuilt] == [1, 3]
 
 
 def test_agregar_sin_tocar_lo_emitido():

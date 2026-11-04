@@ -9,7 +9,9 @@ con el monto que convenga, sin pasar de $30.000 COP diarios.
   - Monto por línea según su ventaja: MIN_STAKE con poca ventaja hasta
     MAX_PER_LINE con FULL_STAKE_EV o más. Si la suma pasa del presupuesto, se
     reduce en proporción y, si hace falta, se quitan las de menos ventaja.
-  - Diversificación: una línea por jugador y como mucho MAX_PER_GAME por partido.
+  - Diversificación: una línea por jugador, como mucho MAX_PER_GAME por partido
+    y una por mercado del partido: más de 233.5 y más de 234.5 son casi la misma
+    apuesta (ganan y pierden juntas), y hándicap y ganador van de la mano.
   - El plan emitido no se toca; si después salen líneas nuevas, se agregan
     con lo que quede del presupuesto.
   - Recuperar pérdidas: NO se sube el monto después de perder (no cambia la
@@ -68,12 +70,34 @@ def justification(c: Candidate) -> str:
             "la opinión del modelo no entra porque, medida contra los cierres, se equivoca más que la casa.")
 
 
+def line_family(market: str) -> str:
+    """Líneas que ganan y pierden juntas: todos los totales del partido; hándicap
+    y ganador; cada jugador va aparte (una línea por jugador, ver `group`)."""
+    if market.startswith("TOTAL_"):
+        return "TOTAL"
+    if market == "ML" or market.startswith("SPREAD_"):
+        return "SIDE"
+    return market
+
+
 def _fits(c: Candidate, items: list[dict]) -> bool:
     if any(i["kind"] == c.kind and i["ref_id"] == c.ref_id for i in items):
         return False
     if c.group and any(i.get("group") == c.group for i in items):
         return False
-    return sum(1 for i in items if i["event"] == c.event) < MAX_PER_GAME
+    same_game = [i for i in items if i["event"] == c.event]
+    if any(line_family(i["market"]) == line_family(c.market) for i in same_game):
+        return False
+    return len(same_game) < MAX_PER_GAME
+
+
+def has_repeated_lines(items: list[dict]) -> bool:
+    keys = [(i["event"], line_family(i["market"])) for i in items]
+    return len(keys) != len(set(keys))
+
+
+def as_candidate(item: dict) -> Candidate:
+    return Candidate(**{f: item.get(f) for f in Candidate.__dataclass_fields__})
 
 
 def day_budget_for(budget: int, month_profit: float) -> tuple[int, bool]:

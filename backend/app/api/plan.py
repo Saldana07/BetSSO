@@ -14,7 +14,7 @@ from app.core.config import Settings, get_settings
 from app.database import Base, engine, get_db
 from app.models import PLAN_TABLES, BankPlan, NbaGame, NbaPrediction
 from ml.value_betting.bankroll_plan import (
-    Candidate, add_lines, day_budget_for, recovery, settle_items, summarize,
+    Candidate, add_lines, as_candidate, day_budget_for, has_repeated_lines, recovery, settle_items, summarize,
 )
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
@@ -119,6 +119,14 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
         # El plan es solo NBA (3/11): lo de fútbol que haya quedado de la versión
         # anterior se quita del plan de hoy y se rearma con líneas NBA.
         items = [i for i in items if i["kind"] == "nba"]
+        existing.items = items
+        flag_modified(existing, "items")
+        db.commit()
+    if (day == today and existing is not None and has_repeated_lines(items)
+            and all(datetime.fromisoformat(i["kickoff"]) > now for i in items)):
+        # Planes emitidos antes de la regla de una línea por mercado (4/11): si
+        # aún no empieza ningún partido, se rearman sin las repetidas.
+        items = add_lines([as_candidate(i) for i in items], day_budget)
         existing.items = items
         flag_modified(existing, "items")
         db.commit()
