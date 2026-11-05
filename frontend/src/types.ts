@@ -600,6 +600,8 @@ export interface PlanItem {
   stake: number
   justification: string
   result?: 'WON' | 'LOST' | 'VOID' | null
+  min_odds?: number
+  real?: { stake: number; odds: number } | null
 }
 
 export interface PlanDayRecord {
@@ -624,6 +626,8 @@ export interface DayPlan {
   risk: string
   profit: number | null
   month: { profit: number; staked: number; roi: number | null; days: number; stop_loss: number }
+  draft_items: PlanItem[]
+  odds_age_hours: number | null
   recovery: { deficit: number; days_at_today_rate: number | null } | null
   yesterday: PlanDayRecord | null
   history: PlanDayRecord[]

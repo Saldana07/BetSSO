@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { getPlan, localDay } from '../api'
+import { getPlan, localDay, saveRealBet } from '../api'
 import { dayDate, dayLabel, dayTitle, type DayOffset } from '../format'
 import type { DayPlan, PlanItem } from '../types'
 import { DayTabs } from './Controls'
@@ -28,7 +28,49 @@ function discipline(plan: DayPlan): string {
   return tips[new Date(plan.day).getDate() % tips.length]
 }
 
-function Option({ item, index }: { item: PlanItem; index: number }) {
+/** Lo que apostaste de verdad: el contador del mes usa esto si lo registras. */
+function RealBetForm({ item, day, onSaved }: { item: PlanItem; day: string; onSaved: () => void }) {
+  const [stake, setStake] = useState(String(item.real?.stake ?? item.stake))
+  const [odds, setOdds] = useState(String(item.real?.odds ?? item.odds))
+  const [error, setError] = useState(false)
+  const save = (s: number, o: number) => {
+    setError(false)
+    saveRealBet(day, item.ref_id, s, o).then(onSaved).catch(() => setError(true))
+  }
+  const field = 'min-h-11 w-24 rounded-lg border border-ink-600 bg-ink-900 px-2 font-mono text-sm text-fg focus:border-lime focus:outline-none'
+  return (
+    <div className="flex flex-wrap items-end gap-2 border-t border-ink-700 pt-3 text-xs text-muted">
+      <label className="flex flex-col gap-1">
+        Aposté ($)
+        <input className={field} inputMode="numeric" value={stake} onChange={(e) => setStake(e.target.value)} />
+      </label>
+      <label className="flex flex-col gap-1">
+        Cuota real
+        <input className={field} inputMode="decimal" value={odds} onChange={(e) => setOdds(e.target.value)} />
+      </label>
+      <button
+        type="button"
+        onClick={() => save(Number(stake), Number(odds.replace(',', '.')))}
+        className="min-h-11 cursor-pointer rounded-lg border border-ink-500 px-3 text-sm font-semibold text-fg hover:border-lime hover:text-lime"
+      >
+        Guardar
+      </button>
+      <button
+        type="button"
+        onClick={() => save(0, 0)}
+        className="min-h-11 cursor-pointer rounded-lg px-3 text-sm text-muted hover:text-fg"
+      >
+        No la aposté
+      </button>
+      {item.real && (
+        <span className="pb-3 text-win">{item.real.stake ? `Registrada: ${cop(item.real.stake)} a ${item.real.odds.toFixed(2)}` : 'Registrada: no apostada'}</span>
+      )}
+      {error && <span className="pb-3 text-loss">No se pudo guardar</span>}
+    </div>
+  )
+}
+
+function Option({ item, index, day, onSaved }: { item: PlanItem; index: number; day?: string; onSaved?: () => void }) {
   const teams = { home: item.home, away: item.away }
   const line = formatSelection(item.market, item.selection, teams)
   return (
@@ -69,6 +111,9 @@ function Option({ item, index }: { item: PlanItem; index: number }) {
           <dd className="m-0 font-mono text-lg font-bold text-fg">
             {item.odds.toFixed(2)} <span className="text-xs font-normal text-muted">{item.bookmaker}</span>
           </dd>
+          {item.min_odds != null && (
+            <dd className="m-0 text-xs font-semibold text-warn">Apuesta solo si paga {item.min_odds.toFixed(2)} o más</dd>
+          )}
         </div>
         <div>
           <dt className="text-xs text-muted">Asignación (stake)</dt>
@@ -81,32 +126,34 @@ function Option({ item, index }: { item: PlanItem; index: number }) {
         <strong className="text-fg-2">Justificación: </strong>
         {item.justification}
       </p>
+      {day && onSaved && <RealBetForm item={item} day={day} onSaved={onSaved} />}
     </article>
   )
 }
 
 /** Apartado "Plan del día": presupuesto diario repartido entre los picks. */
-export function PlanView({ dayOffset, onDay, refreshKey, onEvaluate, evaluating, children }: {
+export function PlanView({ dayOffset, onDay, refreshKey, onEvaluate, evaluating, onFreshOdds, children }: {
   dayOffset: DayOffset
   onDay: (d: DayOffset) => void
   refreshKey: number
   onEvaluate: () => void     // trae resultados de la NBA: gratis, no gasta consultas
   evaluating: boolean
+  onFreshOdds: () => void    // cuotas de Betano: gasta la cuota de baloncesto, aparte
   children?: ReactNode
 }) {
   const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; plan: DayPlan }>({ status: 'loading' })
   const day = localDay(dayOffset)
+  const [saved, setSaved] = useState(0)
 
   useEffect(() => {
     let alive = true
-    setState({ status: 'loading' })
     getPlan(day)
       .then((plan) => alive && setState({ status: 'ready', plan }))
       .catch((err) => alive && setState({ status: 'error', message: err.message ?? 'No se pudo conectar con la API' }))
     return () => {
       alive = false
     }
-  }, [day, refreshKey])
+  }, [day, refreshKey, saved])
 
   return (
     <>
@@ -143,12 +190,12 @@ export function PlanView({ dayOffset, onDay, refreshKey, onEvaluate, evaluating,
           No se pudo cargar el plan: {state.message}. Si acabas de actualizar, reinicia el backend (start.bat).
         </div>
       )}
-      {state.status === 'ready' && <PlanBody plan={state.plan} />}
+      {state.status === 'ready' && <PlanBody plan={state.plan} onSaved={() => setSaved((n) => n + 1)} onFreshOdds={onFreshOdds} />}
     </>
   )
 }
 
-function PlanBody({ plan }: { plan: DayPlan }) {
+function PlanBody({ plan, onSaved, onFreshOdds }: { plan: DayPlan; onSaved: () => void; onFreshOdds: () => void }) {
   const m = plan.month
   return (
     <>
@@ -198,7 +245,7 @@ function PlanBody({ plan }: { plan: DayPlan }) {
       <section aria-label="Selección de líneas recomendadas" className="flex flex-col gap-3">
         <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Líneas NBA recomendadas ({plan.items.length})</h2>
         {plan.items.length ? (
-          plan.items.map((item, i) => <Option key={`${item.kind}-${item.ref_id}`} item={item} index={i} />)
+          plan.items.map((item, i) => <Option key={`${item.kind}-${item.ref_id}`} item={item} index={i} day={plan.day} onSaved={onSaved} />)
         ) : (
           <div className="flex flex-col items-center gap-2 rounded-3xl border border-dashed border-ink-500 bg-ink-850 p-8 text-center">
             <Icon name="ticketOff" size={28} className="text-faint" />
@@ -211,12 +258,34 @@ function PlanBody({ plan }: { plan: DayPlan }) {
         )}
       </section>
 
+      {plan.draft_items.length > 0 && (
+        <section aria-label="Borrador" className="flex flex-col gap-3 rounded-3xl border border-dashed border-ink-500 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-col gap-1">
+              <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-warn uppercase">Borrador: todavía no apostar</h2>
+              <p className="m-0 text-sm text-muted">
+                {plan.odds_age_hours != null ? `Estas cuotas son de hace ${plan.odds_age_hours.toFixed(1)} h. ` : ''}
+                Una línea entra al plan con cuotas de menos de 2 horas y a menos de 6 horas del partido: en la tarde, trae las cuotas y se emiten solas.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onFreshOdds}
+              className="min-h-11 cursor-pointer rounded-xl border border-ink-500 px-4 text-sm font-semibold text-fg hover:border-lime hover:text-lime"
+            >
+              Traer cuotas de Betano
+            </button>
+          </div>
+          {plan.draft_items.map((item, i) => <Option key={`d-${item.ref_id}`} item={item} index={i} />)}
+        </section>
+      )}
+
       {plan.items.length > 0 && (
         <section aria-label="Proyección y gestión de riesgo" className="flex flex-col gap-3 rounded-3xl border border-ink-600 bg-ink-850 p-5">
           <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">Proyección y gestión de riesgo</h2>
           <dl className="m-0 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <dt className="text-xs text-muted">Inversión total hoy</dt>
+              <dt className="text-xs text-muted">Inversión planeada</dt>
               <dd className="m-0 font-mono text-lg font-bold text-fg">{cop(plan.total_stake)}</dd>
             </div>
             <div>

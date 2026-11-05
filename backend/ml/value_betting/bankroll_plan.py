@@ -1,36 +1,37 @@
 """Plan del día (solo NBA): cómo repartir el presupuesto diario entre las líneas.
 
-Pedido del usuario: líneas de la NBA (equipos y jugadores), las que haya y
-con el monto que convenga, sin pasar de $30.000 COP diarios.
-
-  - Líneas: todas las de la NBA del día con ventaja de precio (Betano/Bwin pagan
-    más que el precio justo de las demás casas; es la regla de los picks NBA,
-    la que ha dado resultado), no solo los picks principales.
-  - Monto por línea según su ventaja: MIN_STAKE con poca ventaja hasta
-    MAX_PER_LINE con FULL_STAKE_EV o más. Si la suma pasa del presupuesto, se
-    reduce en proporción y, si hace falta, se quitan las de menos ventaja.
+Reglas (4/11, tras medir 13 días y el resultado real del usuario):
+  - Líneas: las de la NBA con ventaja de precio (Betano/Bwin pagan más que el
+    precio justo de las demás casas).
+  - Equipos (totales, hándicap, ganador): hasta MAX_TEAM_LINES a TEAM_STAKE.
+    Jugadores: hasta MAX_PLAYER_LINES a PLAYER_STAKE; en 13 días iban 13/29 y
+    sus cuotas se corrigen en horas (Brunson 2.00 -> 1.57), así que pesan poco
+    y se miden aparte hasta tener unas 50.
+  - Cuota mínima por línea: por debajo ya no queda ventaja y no se apuesta.
+  - Solo se emiten líneas con cuotas frescas y cerca del partido (app/api/plan.py).
   - Diversificación: una línea por jugador, como mucho MAX_PER_GAME por partido
     y una por mercado del partido: más de 233.5 y más de 234.5 son casi la misma
     apuesta (ganan y pierden juntas), y hándicap y ganador van de la mano.
-  - El plan emitido no se toca; si después salen líneas nuevas, se agregan
-    con lo que quede del presupuesto.
+  - El plan emitido no se toca; si después salen líneas nuevas, se agregan.
   - Recuperar pérdidas: NO se sube el monto después de perder (no cambia la
-    probabilidad de ganar y agranda las rachas malas). La pérdida se recupera
-    jugando cada día solo líneas con ventaja; el plan muestra cuánto falta.
-  - Freno mensual: con pérdidas de STOP_LOSS_DAYS presupuestos en el mes, modo
-    prudente (mitad del presupuesto).
+    probabilidad de ganar y agranda las rachas malas).
+  - Freno mensual: con pérdidas de STOP_LOSS_DAYS presupuestos en el mes, montos
+    de modo prudente.
+  - `real` en una línea: lo que el usuario apostó de verdad (monto y cuota; monto
+    0 = no la apostó). Si está, manda sobre lo planeado.
 """
 from __future__ import annotations
 
 import math
 from dataclasses import asdict, dataclass
 
-MAX_PER_LINE = 10_000
-MIN_STAKE = 2_000
-FULL_STAKE_EV = 0.06     # con esta ventaja o más, el monto máximo por línea
+TEAM_STAKE, TEAM_STAKE_PRUDENT = 5_000, 3_000
+PLAYER_STAKE, PLAYER_STAKE_PRUDENT = 2_000, 1_000
+MAX_TEAM_LINES = 3
+MAX_PLAYER_LINES = 2
 MAX_PER_GAME = 2
+MIN_KEEP_EV = 0.02       # ventaja mínima para seguir apostando la línea
 STOP_LOSS_DAYS = 2.0
-ROUND_TO = 1000          # COP
 
 
 @dataclass
@@ -58,9 +59,15 @@ class Candidate:
         return asdict(self)
 
 
-def stake_for(ev: float) -> int:
-    raw = MAX_PER_LINE * min(1.0, max(ev, 0.0) / FULL_STAKE_EV)
-    return int(min(MAX_PER_LINE, max(MIN_STAKE, round(raw / ROUND_TO) * ROUND_TO)))
+def stake_for(c: Candidate, prudent: bool = False) -> int:
+    if c.group:
+        return PLAYER_STAKE_PRUDENT if prudent else PLAYER_STAKE
+    return TEAM_STAKE_PRUDENT if prudent else TEAM_STAKE
+
+
+def min_odds(probability: float) -> float:
+    """Cuota desde la que la línea conserva MIN_KEEP_EV de ventaja."""
+    return math.ceil((1 + MIN_KEEP_EV) / probability * 100) / 100
 
 
 def justification(c: Candidate) -> str:
@@ -105,24 +112,20 @@ def day_budget_for(budget: int, month_profit: float) -> tuple[int, bool]:
     return (budget // 2 if prudent else budget), prudent
 
 
-def add_lines(candidates: list[Candidate], day_budget: int, existing: list[dict] | None = None) -> list[dict]:
-    """Ítems nuevos para el plan (sin tocar `existing`), dentro de lo que queda del presupuesto."""
+def add_lines(candidates: list[Candidate], day_budget: int, existing: list[dict] | None = None,
+              prudent: bool = False) -> list[dict]:
+    """Ítems nuevos para el plan (sin tocar `existing`), dentro de los topes."""
     items = list(existing or [])
     new: list[dict] = []
     for c in sorted(candidates, key=lambda c: -c.ev):
-        if c.ev <= 0 or not _fits(c, items + new):
+        current = items + new
+        limit, count = ((MAX_PLAYER_LINES, sum(1 for i in current if i.get("group"))) if c.group
+                        else (MAX_TEAM_LINES, sum(1 for i in current if not i.get("group"))))
+        stake = stake_for(c, prudent)
+        if (c.ev <= 0 or count >= limit or not _fits(c, current)
+                or sum(i["stake"] for i in current) + stake > day_budget):
             continue
-        new.append({**c.as_dict(), "stake": stake_for(c.ev), "justification": justification(c)})
-    left = day_budget - sum(i["stake"] for i in items)
-    # Si no alcanza: se reduce en proporción y, si aun así no cabe, se quitan las de menos ventaja.
-    while new and sum(i["stake"] for i in new) > left:
-        total = sum(i["stake"] for i in new)
-        scaled = [max(MIN_STAKE, int(i["stake"] * left / total) // ROUND_TO * ROUND_TO) for i in new]
-        if sum(scaled) <= left:
-            for i, s in zip(new, scaled):
-                i["stake"] = s
-            break
-        new.pop()   # la de menos ventaja
+        new.append({**c.as_dict(), "stake": stake, "min_odds": min_odds(c.probability), "justification": justification(c)})
     return new
 
 
@@ -149,20 +152,27 @@ def recovery(month_profit: float, expected_today: float) -> dict | None:
     return {"deficit": -month_profit, "days_at_today_rate": days}
 
 
+def effective(item: dict) -> tuple[int, float]:
+    """(monto, cuota): lo que apostó de verdad si lo registró; si no, lo planeado."""
+    real = item.get("real")
+    return (real["stake"], real["odds"]) if real else (item["stake"], item["odds"])
+
+
 def settle_items(items: list[dict], results: dict[tuple[str, int], bool | str | None]) -> tuple[float, int, int, int]:
     """(ganancia, ganadas, perdidas, pendientes) del plan de un día. "VOID" (el
-    jugador no jugó): la casa devuelve la apuesta, no cuenta para nada."""
+    jugador no jugó) y las líneas no apostadas no cuentan."""
     profit, won, lost, pending = 0.0, 0, 0, 0
     for i in items:
+        stake, odds = effective(i)
         r = results.get((i["kind"], i["ref_id"]))
+        if stake == 0 or r == "VOID":
+            continue
         if r is None:
             pending += 1
-        elif r == "VOID":
-            continue
         elif r:
-            profit += i["stake"] * (i["odds"] - 1)
+            profit += stake * (odds - 1)
             won += 1
         else:
-            profit -= i["stake"]
+            profit -= stake
             lost += 1
     return profit, won, lost, pending

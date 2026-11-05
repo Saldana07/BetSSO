@@ -282,6 +282,7 @@ function App() {
               refreshKey={refreshKey}
               onEvaluate={() => actions.run('nba')}
               evaluating={actions.status?.running?.action === 'nba'}
+              onFreshOdds={() => actions.run('nba_cuotas')}
             >
               <ActionBar scope={scope} actions={actions} />
             </PlanView>

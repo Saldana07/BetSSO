@@ -4,21 +4,26 @@ en el mes."""
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import Settings, get_settings
 from app.database import Base, engine, get_db
-from app.models import PLAN_TABLES, BankPlan, NbaGame, NbaPlayerGame, NbaPrediction
+from app.models import PLAN_TABLES, BankPlan, NbaGame, NbaOdds, NbaPlayerGame, NbaPrediction, NbaPropOdds
 from ml.value_betting.bankroll_plan import (
-    Candidate, add_lines, as_candidate, day_budget_for, has_repeated_lines, recovery, settle_items, summarize,
+    Candidate, add_lines, as_candidate, day_budget_for, effective, has_repeated_lines, recovery, settle_items, summarize,
 )
 from ml.value_betting.settlement import bet_won
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
+
+# Una línea solo se emite con cuotas recientes y cerca del partido: el 4/11 el
+# plan de las 8:55 a. m. mostraba a Brunson a 2.00 y desde las 12:23 pagaba 1.57.
+FRESH_ODDS = timedelta(hours=2)
+EMIT_BEFORE_TIPOFF = timedelta(hours=6)
 
 
 def ensure_tables() -> None:
@@ -47,6 +52,8 @@ class PlanResponse(BaseModel):
     risk: str
     profit: float | None         # del día, cuando hay resultados
     month: dict                  # apostado, ganancia, rendimiento, días
+    draft_items: list[dict]      # con ventaja pero sin emitir: cuotas viejas o partido lejano
+    odds_age_hours: float | None # de las cuotas de Betano/Bwin más recientes de hoy
     recovery: dict | None        # cuánto va el mes en contra y en cuántos días se recupera
     yesterday: PlanDay | None
     history: list[PlanDay]
@@ -82,6 +89,19 @@ def _candidates(db: Session, day: date, zone: ZoneInfo, settings: Settings, now:
     return out
 
 
+def _odds_times(db: Session, game_ids: list[str], settings: Settings) -> dict[str, datetime]:
+    """Última foto de cuotas de las casas del usuario, por partido."""
+    out: dict[str, datetime] = {}
+    if not game_ids:
+        return out
+    for table in (NbaOdds, NbaPropOdds):
+        for gid, book, at in db.execute(select(table.game_id, table.bookmaker, func.max(table.recorded_at))
+                                        .where(table.game_id.in_(game_ids)).group_by(table.game_id, table.bookmaker)).all():
+            if settings.bookmaker_allowed(book) and (gid not in out or at > out[gid]):
+                out[gid] = at
+    return out
+
+
 def _results(db: Session, plans: list[BankPlan]) -> dict[tuple[str, int], bool | str | None]:
     """Resultado de cada línea del plan con el partido mismo: las filas de
     candidatos se rehacen en cada actualización y ref_id deja de existir."""
@@ -112,7 +132,7 @@ def _results(db: Session, plans: list[BankPlan]) -> dict[tuple[str, int], bool |
 
 def _day_record(mp: BankPlan, results) -> PlanDay:
     profit, won, lost, pending = settle_items(mp.items, results)
-    return PlanDay(day=mp.day, stake=sum(i["stake"] for i in mp.items), profit=profit, won=won, lost=lost, pending=pending)
+    return PlanDay(day=mp.day, stake=sum(effective(i)[0] for i in mp.items), profit=profit, won=won, lost=lost, pending=pending)
 
 
 @router.get("", response_model=PlanResponse)
@@ -150,9 +170,19 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
         existing.items = items
         flag_modified(existing, "items")
         db.commit()
+    draft: list[dict] = []
+    odds_age = None
     if day == today:
-        # Lo emitido no se toca; las líneas que salgan después se agregan con lo que quede.
-        new = add_lines(_candidates(db, day, zone, settings, now), day_budget, items)
+        # Lo emitido no se toca; las líneas que salgan después se agregan si tienen
+        # cuotas frescas y el partido está cerca. Las demás quedan como borrador.
+        cands = _candidates(db, day, zone, settings, now)
+        times = _odds_times(db, [c.event[1:] for c in cands], settings)
+        if times:
+            odds_age = (now - max(times.values())).total_seconds() / 3600
+        ready = [c for c in cands if c.event[1:] in times and now - times[c.event[1:]] <= FRESH_ODDS
+                 and datetime.fromisoformat(c.kickoff) - now <= EMIT_BEFORE_TIPOFF]
+        new = add_lines(ready, day_budget, items, prudent)
+        draft = add_lines(cands, day_budget, items + new, prudent)
         if new:
             items += new
             if existing is None:
@@ -165,14 +195,14 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
             month_plans = [mp for mp in month_plans if mp.day != day] + [existing]
             history = [h for h in history if h.day != day] + [_day_record(existing, results)]
     elif day > today:
-        items = add_lines(_candidates(db, day, zone, settings, now), day_budget)   # adelanto, sin guardar
+        draft = add_lines(_candidates(db, day, zone, settings, now), day_budget, prudent=prudent)   # adelanto, sin guardar
     plan = summarize(items, budget, day_budget, prudent)
     plan["items"] = [{**i, "result": {True: "WON", False: "LOST", "VOID": "VOID"}.get(results.get((i["kind"], i["ref_id"])))}
                      for i in items]
 
     today_hist = next((h for h in history if h.day == day), None)
     staked = sum(h.stake for h in history)
-    settled = sum(i["stake"] for mp in month_plans for i in mp.items
+    settled = sum(effective(i)[0] for mp in month_plans for i in mp.items
                   if results.get((i["kind"], i["ref_id"])) not in (None, "VOID"))
     month_profit = sum(h.profit for h in history)
     return PlanResponse(
@@ -180,7 +210,30 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
         profit=today_hist.profit if today_hist and today_hist.won + today_hist.lost > 0 else None,
         month={"profit": month_profit, "staked": staked, "roi": month_profit / settled if settled else None,
                "days": len(history), "stop_loss": -2 * settings.daily_budget_cop},
+        draft_items=draft, odds_age_hours=odds_age,
         recovery=recovery(prev_profit, plan["expected_profit"]),
         yesterday=_day_record(prev, results) if prev else None,
         history=history,
     )
+
+
+class RealBet(BaseModel):
+    day: date
+    ref_id: int
+    stake: int      # 0 = no la apostó
+    odds: float
+
+
+@router.post("/real")
+def save_real_bet(bet: RealBet, db: Session = Depends(get_db)):
+    """Lo que el usuario apostó de verdad en una línea del plan."""
+    plan = db.execute(select(BankPlan).where(BankPlan.day == bet.day)).scalar_one_or_none()
+    item = next((i for i in plan.items if i["ref_id"] == bet.ref_id), None) if plan else None
+    if item is None:
+        raise HTTPException(404, "Esa línea no está en el plan.")
+    if bet.stake < 0 or (bet.stake > 0 and bet.odds <= 1):
+        raise HTTPException(422, "Monto o cuota inválidos.")
+    item["real"] = {"stake": bet.stake, "odds": bet.odds}
+    flag_modified(plan, "items")
+    db.commit()
+    return {"ok": True}

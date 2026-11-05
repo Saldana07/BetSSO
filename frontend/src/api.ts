@@ -174,3 +174,13 @@ export function getModelLines(scope: Scope): Promise<ModelLines> {
 export function getPlan(day?: string): Promise<DayPlan> {
   return getJson<DayPlan>(withParams('/api/plan', { day, tz: LOCAL_TZ }))
 }
+
+/** Lo que apostaste de verdad en una línea del plan (monto 0 = no la apostaste). */
+export async function saveRealBet(day: string, refId: number, stake: number, odds: number): Promise<void> {
+  const res = await fetch('/api/plan/real', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ day, ref_id: refId, stake, odds }),
+  })
+  if (!res.ok) throw new ApiError(`Error ${res.status}`, res.status)
+}
