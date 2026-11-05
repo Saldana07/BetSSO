@@ -276,7 +276,13 @@ function App() {
 
         {planView ? (
           <main className="mx-auto flex max-w-[1240px] flex-col gap-7 px-4 py-6 sm:px-8 lg:px-11 lg:py-9">
-            <PlanView dayOffset={dayOffset} onDay={setDayOffset} refreshKey={refreshKey}>
+            <PlanView
+              dayOffset={dayOffset}
+              onDay={setDayOffset}
+              refreshKey={refreshKey}
+              onEvaluate={() => actions.run('nba')}
+              evaluating={actions.status?.running?.action === 'nba'}
+            >
               <ActionBar scope={scope} actions={actions} />
             </PlanView>
           </main>

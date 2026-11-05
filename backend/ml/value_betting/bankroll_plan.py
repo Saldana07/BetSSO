@@ -149,16 +149,20 @@ def recovery(month_profit: float, expected_today: float) -> dict | None:
     return {"deficit": -month_profit, "days_at_today_rate": days}
 
 
-def settle_items(items: list[dict], results: dict[tuple[str, int], bool | None]) -> tuple[float, int, int]:
-    """(ganancia, ganadas, pendientes) del plan de un día."""
-    profit, won, pending = 0.0, 0, 0
+def settle_items(items: list[dict], results: dict[tuple[str, int], bool | str | None]) -> tuple[float, int, int, int]:
+    """(ganancia, ganadas, perdidas, pendientes) del plan de un día. "VOID" (el
+    jugador no jugó): la casa devuelve la apuesta, no cuenta para nada."""
+    profit, won, lost, pending = 0.0, 0, 0, 0
     for i in items:
         r = results.get((i["kind"], i["ref_id"]))
         if r is None:
             pending += 1
+        elif r == "VOID":
+            continue
         elif r:
             profit += i["stake"] * (i["odds"] - 1)
             won += 1
         else:
             profit -= i["stake"]
-    return profit, won, pending
+            lost += 1
+    return profit, won, lost, pending

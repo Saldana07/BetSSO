@@ -42,6 +42,11 @@ def upsert_games(db: Session, games: list[dict]) -> int:
         upsert_team(db, g["away_team"])
         db.flush()
         row = db.get(NbaGame, g["id"])
+        # El registro de stats.nba.com incluye partidos en juego con sus puntos
+        # parciales: el 4/11 marcaba "terminado" un 18-19 y se liquidaba con eso.
+        # Si el partido ya está en el calendario, solo el calendario dice cuándo acaba.
+        if g.get("from_log") and row is not None and row.status != "FINISHED":
+            continue
         if row is None:
             row = NbaGame(id=g["id"], season=g["season"], season_type=g["season_type"], game_date=g["game_date"],
                           home_team_id=g["home_team"][0], away_team_id=g["away_team"][0], status=g["status"])
@@ -78,8 +83,10 @@ def store_odds(db: Session, game_id: str, source: str, rows: list[dict], recorde
 
 def upsert_player_games(db: Session, rows: list[dict]) -> int:
     """Jugadores y su estadística por partido, por lotes (26.000 filas por
-    temporada). Solo partidos que existen en nba_games."""
-    known = set(db.execute(select(NbaGame.id).where(NbaGame.id.in_({r["game_id"] for r in rows}))).scalars())
+    temporada). Solo partidos terminados de nba_games."""
+    # Solo partidos terminados: el registro trae también los que están en juego.
+    known = set(db.execute(select(NbaGame.id).where(NbaGame.id.in_({r["game_id"] for r in rows}),
+                                                    NbaGame.status == "FINISHED")).scalars())
     rows = [r for r in rows if r["game_id"] in known]
     players = {r["player_id"]: r["player_name"] for r in rows}
     for chunk in _chunks([{"id": pid, "name": n, "name_key": name_key(n)} for pid, n in players.items()], 2000):

@@ -66,7 +66,8 @@ def test_freno_y_recuperacion_sin_subir_montos():
 
 def test_liquidacion_y_resumen():
     items = add_lines([cand(1, 0.06, game="N1", odds=2.0), cand(2, 0.06, game="N2", odds=1.5)], 30000)
-    profit, won, pending = settle_items(items, {("nba", 1): True, ("nba", 2): False})
-    assert won == 1 and pending == 0 and profit == 10000 * 1.0 - 10000
+    profit, won, lost, pending = settle_items(items, {("nba", 1): True, ("nba", 2): False})
+    assert (won, lost, pending) == (1, 1, 0) and profit == 10000 * 1.0 - 10000
+    assert settle_items(items, {("nba", 1): "VOID"}) == (0.0, 0, 0, 1)     # anulada: ni gana ni pierde
     s = summarize(items, 30000, 30000, False)
     assert s["total_stake"] == 20000 and s["potential_return"] == 10000 * 2.0 + 10000 * 1.5

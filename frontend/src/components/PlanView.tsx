@@ -39,6 +39,14 @@ function Option({ item, index }: { item: PlanItem; index: number }) {
           Opción {index + 1}: {item.player ? `${item.player} · ` : ''}
           {line}
         </h3>
+        {item.result && (
+          <span className={`flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+            item.result === 'WON' ? 'border-win/40 bg-win/10 text-win' : item.result === 'LOST' ? 'border-loss/40 bg-loss/10 text-loss' : 'border-ink-500 text-muted'
+          }`}>
+            <Icon name={item.result === 'WON' ? 'check' : item.result === 'LOST' ? 'x' : 'alert'} size={12} strokeWidth={2.4} />
+            {item.result === 'WON' ? `Ganada ${signedCop(item.stake * (item.odds - 1))}` : item.result === 'LOST' ? `Perdida ${signedCop(-item.stake)}` : 'Anulada'}
+          </span>
+        )}
         <span className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${item.validated ? 'border-win/40 text-win' : 'border-ink-500 text-muted'}`}>
           {item.section}
         </span>
@@ -78,10 +86,12 @@ function Option({ item, index }: { item: PlanItem; index: number }) {
 }
 
 /** Apartado "Plan del día": presupuesto diario repartido entre los picks. */
-export function PlanView({ dayOffset, onDay, refreshKey, children }: {
+export function PlanView({ dayOffset, onDay, refreshKey, onEvaluate, evaluating, children }: {
   dayOffset: DayOffset
   onDay: (d: DayOffset) => void
   refreshKey: number
+  onEvaluate: () => void     // trae resultados de la NBA: gratis, no gasta consultas
+  evaluating: boolean
   children?: ReactNode
 }) {
   const [state, setState] = useState<{ status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; plan: DayPlan }>({ status: 'loading' })
@@ -108,7 +118,18 @@ export function PlanView({ dayOffset, onDay, refreshKey, children }: {
             <span className="text-[17px] text-muted">{dayDate(dayOffset)}</span>
           </div>
         </div>
-        <DayTabs value={dayOffset} onChange={onDay} />
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={onEvaluate}
+            disabled={evaluating}
+            className="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-gold px-4 text-sm font-bold text-ink-950 transition-opacity disabled:cursor-wait disabled:opacity-60"
+          >
+            <Icon name="check" size={16} strokeWidth={2.4} />
+            {evaluating ? 'Evaluando…' : 'Evaluar resultados'}
+          </button>
+          <DayTabs value={dayOffset} onChange={onDay} />
+        </div>
       </header>
       {children}
 

@@ -96,6 +96,7 @@ def parse_game_log(rows: list[dict], season: str) -> list[dict]:
             "home_team": (h["TEAM_ID"], h["TEAM_ABBREVIATION"], h["TEAM_NAME"]),
             "away_team": (a["TEAM_ID"], a["TEAM_ABBREVIATION"], a["TEAM_NAME"]),
             "status": "FINISHED",
+            "from_log": True,   # el registro trae también partidos EN JUEGO: ver upsert_games
         }
         for prefix, r in (("home", h), ("away", a)):
             game[f"{prefix}_pts"] = r["PTS"]

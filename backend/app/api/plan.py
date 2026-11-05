@@ -12,10 +12,11 @@ from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.config import Settings, get_settings
 from app.database import Base, engine, get_db
-from app.models import PLAN_TABLES, BankPlan, NbaGame, NbaPrediction
+from app.models import PLAN_TABLES, BankPlan, NbaGame, NbaPlayerGame, NbaPrediction
 from ml.value_betting.bankroll_plan import (
     Candidate, add_lines, as_candidate, day_budget_for, has_repeated_lines, recovery, settle_items, summarize,
 )
+from ml.value_betting.settlement import bet_won
 
 router = APIRouter(prefix="/api/plan", tags=["plan"])
 
@@ -81,18 +82,37 @@ def _candidates(db: Session, day: date, zone: ZoneInfo, settings: Settings, now:
     return out
 
 
-def _results(db: Session, plans: list[BankPlan]) -> dict[tuple[str, int], bool | None]:
-    ids = {i["ref_id"] for plan in plans for i in plan.items if i["kind"] == "nba"}
-    if not ids:
-        return {}
-    return {("nba", pid): win for pid, win in db.execute(
-        select(NbaPrediction.id, NbaPrediction.is_win).where(NbaPrediction.id.in_(ids))).all()}
+def _results(db: Session, plans: list[BankPlan]) -> dict[tuple[str, int], bool | str | None]:
+    """Resultado de cada línea del plan con el partido mismo: las filas de
+    candidatos se rehacen en cada actualización y ref_id deja de existir."""
+    from jobs.nba_props import actual_value, parse_props_market
+
+    out: dict[tuple[str, int], bool | str | None] = {}
+    for plan in plans:
+        for i in plan.items:
+            if i["kind"] != "nba":
+                continue
+            g = db.get(NbaGame, i["event"][1:])
+            if g is None or g.status != "FINISHED" or g.home_pts is None:
+                continue
+            prop = parse_props_market(i["market"])
+            if prop is None:
+                out[("nba", i["ref_id"])] = bet_won(i["market"], i["selection"], g.home_pts, g.away_pts)
+                continue
+            if db.execute(select(NbaPlayerGame.game_id).where(NbaPlayerGame.game_id == g.id).limit(1)).first() is None:
+                continue   # el registro de jugadores llega después del marcador
+            pg = db.get(NbaPlayerGame, (g.id, prop[0]))
+            if pg is None or float(pg.minutes or 0) <= 0:
+                out[("nba", i["ref_id"])] = "VOID"
+                continue
+            value = actual_value(pg, prop[1])
+            out[("nba", i["ref_id"])] = value > prop[2] if i["selection"] == "OVER" else value < prop[2]
+    return out
 
 
 def _day_record(mp: BankPlan, results) -> PlanDay:
-    profit, won, pending = settle_items(mp.items, results)
-    return PlanDay(day=mp.day, stake=sum(i["stake"] for i in mp.items), profit=profit, won=won,
-                   lost=len(mp.items) - won - pending, pending=pending)
+    profit, won, lost, pending = settle_items(mp.items, results)
+    return PlanDay(day=mp.day, stake=sum(i["stake"] for i in mp.items), profit=profit, won=won, lost=lost, pending=pending)
 
 
 @router.get("", response_model=PlanResponse)
@@ -147,10 +167,13 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
     elif day > today:
         items = add_lines(_candidates(db, day, zone, settings, now), day_budget)   # adelanto, sin guardar
     plan = summarize(items, budget, day_budget, prudent)
+    plan["items"] = [{**i, "result": {True: "WON", False: "LOST", "VOID": "VOID"}.get(results.get((i["kind"], i["ref_id"])))}
+                     for i in items]
 
     today_hist = next((h for h in history if h.day == day), None)
     staked = sum(h.stake for h in history)
-    settled = sum(i["stake"] for mp in month_plans for i in mp.items if results.get((i["kind"], i["ref_id"])) is not None)
+    settled = sum(i["stake"] for mp in month_plans for i in mp.items
+                  if results.get((i["kind"], i["ref_id"])) not in (None, "VOID"))
     month_profit = sum(h.profit for h in history)
     return PlanResponse(
         day=day, frozen=existing is not None, **plan,

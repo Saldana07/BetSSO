@@ -230,3 +230,23 @@ def test_api_de_baloncesto_solo_hasta_manana_en_utc():
     assert not apisports_reachable(datetime(2026, 11, 5, 0, 0, tzinfo=timezone.utc), now)   # 19:00 del 4/11 en Colombia
     assert apisports_reachable(datetime(2026, 11, 5, 0, 0, tzinfo=timezone.utc),
                                datetime(2026, 11, 4, 0, 1, tzinfo=timezone.utc))              # abre a las 19:00
+
+
+def test_el_registro_no_termina_un_partido_en_juego(monkeypatch):
+    """El 4/11 un partido 18-19 en juego quedó "terminado" y se liquidó con ese marcador."""
+    from types import SimpleNamespace as NS
+    from ml.nba import store
+    row = NS(status="LIVE", home_pts=None)
+
+    class Db:
+        def get(self, model, key):
+            return row
+
+        def flush(self):
+            pass
+
+    log_game = {"id": "1", "home_team": (1, "A", "A"), "away_team": (2, "B", "B"), "status": "FINISHED",
+                "from_log": True, "home_pts": 18, "away_pts": 19, "season": "x", "season_type": "REGULAR", "game_date": None}
+    monkeypatch.setattr(store, "upsert_team", lambda *a: None)
+    store.upsert_games(Db(), [log_game])
+    assert row.status == "LIVE" and row.home_pts is None

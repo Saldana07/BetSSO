@@ -599,6 +599,7 @@ export interface PlanItem {
   group?: string | null
   stake: number
   justification: string
+  result?: 'WON' | 'LOST' | 'VOID' | null
 }
 
 export interface PlanDayRecord {
