@@ -73,7 +73,11 @@ def update_results(db: Session, today: date) -> str:
     labels = {v: k for k, v in sources.SEASON_TYPES.items()}
     n_box = 0
     for stype in missing:
-        rows = sources.fetch_league_game_log(season, labels[stype])
+        try:
+            rows = sources.fetch_league_game_log(season, labels[stype])
+        except RuntimeError as exc:   # nba.com bloqueado: la planilla de ESPN ya trajo esto
+            print(f"  [!] estadísticas de nba.com: {exc}")
+            break
         n_box += upsert_games(db, sources.parse_game_log(rows, season))
         db.commit()
     fetched, with_odds = import_espn_odds(db, season)

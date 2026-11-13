@@ -84,6 +84,8 @@ def match_player(name: str, candidates: dict[int, str]) -> int | None:
 # --- stats.nba.com ----------------------------------------------------------------
 
 def fetch_player_game_log(season: str, season_type: str = "Regular Season") -> list[dict]:
+    from ml.nba.sources import _stats_allowed
+    _stats_allowed()
     data = _get("https://stats.nba.com/stats/leaguegamelog", headers=STATS_HEADERS, timeout=180, params={
         "Counter": 0, "Direction": "ASC", "LeagueID": "00", "PlayerOrTeam": "P", "Season": season,
         "SeasonType": season_type, "Sorter": "DATE", "DateFrom": "", "DateTo": "",

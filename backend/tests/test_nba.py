@@ -250,3 +250,21 @@ def test_el_registro_no_termina_un_partido_en_juego(monkeypatch):
     monkeypatch.setattr(store, "upsert_team", lambda *a: None)
     store.upsert_games(Db(), [log_game])
     assert row.status == "LIVE" and row.home_pts is None
+
+
+def test_planilla_de_espn():
+    """nba.com bloqueado (12/11): estado, equipo y jugadores salen de ESPN."""
+    from ml.nba.espn_results import espn_status, player_lines, team_box
+    assert espn_status({"status": {"type": {"name": "STATUS_FINAL", "completed": True, "state": "post"}}}) == "FINISHED"
+    assert espn_status({"status": {"type": {"name": "STATUS_HALFTIME", "completed": False, "state": "in"}}}) == "LIVE"
+    assert espn_status({"status": {"type": {"name": "STATUS_POSTPONED", "completed": False, "state": "post"}}}) == "POSTPONED"
+    team = {"statistics": [{"name": "fieldGoalsMade-fieldGoalsAttempted", "displayValue": "37-90"},
+                           {"name": "freeThrowsMade-freeThrowsAttempted", "displayValue": "16-22"},
+                           {"name": "offensiveRebounds", "displayValue": "15"}, {"name": "turnovers", "displayValue": "14"}]}
+    assert team_box(team) == {"fga": 90, "fta": 22, "oreb": 15, "tov": 14}
+    keys = ["minutes", "points", "fieldGoalsMade-fieldGoalsAttempted", "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+            "freeThrowsMade-freeThrowsAttempted", "rebounds", "assists"]
+    block = {"statistics": [{"keys": keys, "athletes": [
+        {"athlete": {"displayName": "Anthony Davis"}, "stats": ["34", "21", "7-20", "2-3", "7-9", "13", "0"]},
+        {"athlete": {"displayName": "Banca"}, "didNotPlay": True, "stats": []}]}]}
+    assert player_lines(block) == [{"name": "Anthony Davis", "minutes": 34.0, "pts": 21, "reb": 13, "ast": 0, "fg3m": 2}]

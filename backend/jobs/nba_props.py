@@ -65,7 +65,12 @@ def update_player_logs(db: Session, today: date) -> int:
     labels = {v: k for k, v in sources.SEASON_TYPES.items()}
     n = 0
     for stype in missing:
-        n += upsert_player_games(db, player_sources.parse_player_log(player_sources.fetch_player_game_log(season, labels[stype])))
+        try:
+            rows = player_sources.fetch_player_game_log(season, labels[stype])
+        except RuntimeError as exc:   # nba.com bloqueado: la planilla de ESPN ya trajo esto
+            print(f"  [!] jugadores de nba.com: {exc}")
+            break
+        n += upsert_player_games(db, player_sources.parse_player_log(rows))
         db.commit()
     return n
 

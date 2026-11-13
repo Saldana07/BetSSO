@@ -68,7 +68,19 @@ def _get(url: str, headers: dict | None = None, params: dict | None = None, time
 
 # --- stats.nba.com --------------------------------------------------------------
 
+# nba.com bloqueó la conexión (12/11: cdn.nba.com 403 "Access Denied" y
+# stats.nba.com sin respuesta). Al detectarlo no se insiste: cada intento a
+# stats.nba.com tardaba minutos en fallar. Se usa ESPN (ml/nba/espn_results.py).
+NBA_BLOCKED = False
+
+
+def _stats_allowed() -> None:
+    if NBA_BLOCKED:
+        raise RuntimeError("nba.com bloquea la conexión: se usa ESPN")
+
+
 def fetch_league_game_log(season: str, season_type: str = "Regular Season") -> list[dict]:
+    _stats_allowed()
     data = _get("https://stats.nba.com/stats/leaguegamelog", headers=STATS_HEADERS, timeout=120, params={
         "Counter": 0, "Direction": "ASC", "LeagueID": "00", "PlayerOrTeam": "T", "Season": season,
         "SeasonType": season_type, "Sorter": "DATE", "DateFrom": "", "DateTo": "",

@@ -153,8 +153,16 @@ def import_espn_props_history(db) -> tuple[int, int]:
 
 
 def import_schedule(db) -> int:
-    games = sources.parse_schedule(sources.fetch_schedule())
-    n = upsert_games(db, games)
+    """Calendario de nba.com; si nba.com bloquea, estado y marcadores desde ESPN."""
+    try:
+        data = sources.fetch_schedule()
+    except RuntimeError as exc:
+        from ml.nba.espn_results import update_from_espn
+        sources.NBA_BLOCKED = True
+        print(f"  [!] nba.com no responde ({str(exc)[:80]}…): calendario y resultados desde ESPN.")
+        print("  " + update_from_espn(db, date.today()))
+        return 0
+    n = upsert_games(db, sources.parse_schedule(data))
     db.commit()
     return n
 
