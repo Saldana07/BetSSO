@@ -314,7 +314,7 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
 
 
 def odds_range_lines(evals: list[NbaEvaluation], odds_min: float, odds_max: float, allowed,
-                     prob_of=None) -> list[tuple[NbaEvaluation, float]]:
+                     prob_of=None, first=None) -> list[tuple[NbaEvaluation, float]]:
     """Líneas de las casas del usuario con cuota en [odds_min, odds_max], de la
     más probable (precio justo de las casas) a la menos. Sin repetir apuestas que
     ganan y pierden juntas: una por mercado del partido (todos los totales son
@@ -322,7 +322,10 @@ def odds_range_lines(evals: list[NbaEvaluation], odds_min: float, odds_max: floa
     prob_of = prob_of or (lambda e: float(e.market_fair_probability) if e.market_fair_probability is not None else None)
     ok = [(e, pr) for e in evals if allowed(e.best_bookmaker) and odds_min <= float(e.best_odds) <= odds_max
           and (pr := prob_of(e)) is not None]
-    ok.sort(key=lambda x: (-x[1], -float(x[0].best_odds)))
+    # `first`: las elegibles van primero, para que no las tape una más probable
+    # del mismo mercado sin ventaja.
+    first = first or (lambda e: False)
+    ok.sort(key=lambda x: (not first(x[0]), -x[1], -float(x[0].best_odds)))
     seen: set = set()
     out = []
     for e, pr in ok:
@@ -368,7 +371,29 @@ def by_odds(kind: Kind = _KIND, odds_min: float = Query(1.30, ge=1.01, le=10), o
             if main is None or prop[1] not in alphas:
                 return None
             return anchored_probability(*main, prop[2], e.selection, alphas[prop[1]])
-    chosen = odds_range_lines(evals, odds_min, odds_max, settings.bookmaker_allowed, prob_of)
+    # Elegible = la MISMA decisión de los picks: las líneas que jobs/nba_update y
+    # nba_props guardaron como candidatas (precio justo de las DEMÁS casas,
+    # Pinnacle primero, contra la cuota de Betano/Bwin; línea cerca del mercado;
+    # jugador sin dudas). Su probabilidad y su ventaja son las de esa regla.
+    rule = {(p.game_id, p.market, p.selection, p.bookmaker): p for p in db.execute(select(NbaPrediction).where(
+        NbaPrediction.game_id.in_(list(games)), NbaPrediction.model_version == _version(kind, settings))).scalars()
+        if settings.bookmaker_allowed(p.bookmaker) and float(p.expected_value) >= settings.min_pick_ev} if games else {}
+
+    def rule_of(e):
+        return rule.get((e.game_id, e.market, e.selection, e.best_bookmaker))
+
+    def direct_ok(e):
+        return (e.market_fair_probability is not None
+                and settings.min_pick_ev <= float(e.market_fair_probability) * float(e.best_odds) - 1 <= settings.max_plausible_ev)
+
+    base_prob = prob_of or (lambda e: float(e.market_fair_probability) if e.market_fair_probability is not None else None)
+
+    def prob_rule(e):
+        r = rule_of(e)
+        return float(r.model_probability) if r is not None else base_prob(e)
+
+    chosen = odds_range_lines(evals, odds_min, odds_max, settings.bookmaker_allowed, prob_rule,
+                              first=lambda e: rule_of(e) is not None or direct_ok(e))
     names = _names(db, [e.market for e, _ in chosen])
     prices = current_prices(db, [(e.game_id, e.market, e.selection, e.best_bookmaker) for e, _ in chosen])
     lines = []
@@ -382,9 +407,9 @@ def by_odds(kind: Kind = _KIND, odds_min: float = Query(1.30, ge=1.01, le=10), o
             final_score=_score(g), market=e.market, selection=e.selection,
             player=names.get(prop[0]) if prop else None, bookmaker=e.best_bookmaker, odds=odds,
             odds_at=price.at if price else e.evaluated_at, probability=fair, expected_value=fair * odds - 1,
-            break_even_odds=round(1 / fair, 2), is_win=e.is_win, estimated=e.market_fair_probability is None,
-            eligible=(e.market_fair_probability is not None
-                      and settings.min_pick_ev <= fair * odds - 1 <= settings.max_plausible_ev)))
+            break_even_odds=round(1 / fair, 2), is_win=e.is_win,
+            estimated=e.market_fair_probability is None and rule_of(e) is None,
+            eligible=rule_of(e) is not None or direct_ok(e)))
     eligible = sorted((x for x in lines if x.eligible), key=lambda x: -x.probability)
     rest = sorted((x for x in lines if not x.eligible), key=lambda x: -x.probability)[:top]
     return OddsRangeResponse(kind=kind, odds_min=odds_min, odds_max=odds_max, lines=eligible + rest,

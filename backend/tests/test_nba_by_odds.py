@@ -46,3 +46,9 @@ def test_linea_principal_mas_pareja():
     evals = [ev(1, "P7_PTS_18.5", "OVER", 1.9, 0.52), ev(2, "P7_PTS_20.5", "UNDER", 1.6, 0.62),
              ev(3, "P7_PTS_14.5", "OVER", 1.4, None)]
     assert main_lines(evals) == {("G1", 7, "PTS"): (18.5, 0.52)}
+
+
+def test_elegible_primero_aunque_sea_menos_probable():
+    evals = [ev(1, "TOTAL_210.5", "OVER", 1.80, 0.58), ev(2, "TOTAL_212.5", "OVER", 1.95, 0.53)]
+    assert [e.id for e, _ in odds_range_lines(evals, 1.5, 2.0, allowed)] == [1]
+    assert [e.id for e, _ in odds_range_lines(evals, 1.5, 2.0, allowed, first=lambda e: e.id == 2)] == [2]
