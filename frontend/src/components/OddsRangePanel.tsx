@@ -18,7 +18,7 @@ const PRESETS: [number, number][] = [
 const HISTORY = {
   team: 'En lo ya jugado, las líneas de equipo de Betano/Bwin entre 1.30 y 1.50 se dieron el 67 % de las veces (3.590 líneas; el precio justo decía 67 %), pero la cuota pedía 72 %: apostarlas todas daba −6 %.',
   player:
-    'En lo ya jugado, las líneas alternativas de jugador de Betano/Bwin entre 1.25 y 1.60 se dieron el 61 % de las veces (2.934 líneas) y la cuota pedía 68 %: apostarlas todas daba −10 %. La probabilidad "estimada" se ancla a la línea principal del jugador (acierta en promedio), pero las que con ella parecían tener ventaja perdieron igual (−5.7 % en 426): por eso nunca cuentan como elegibles.',
+    'En lo ya jugado, estas líneas de jugador de Betano/Bwin (1.25 a 1.60) se dieron el 61 % de las veces y la cuota pedía 68 %: apostarlas todas daba −10 %. Las que parecían tener ventaja con la probabilidad aproximada perdieron igual (−5.7 % en 426), por eso no cuentan como elegibles.',
 }
 
 function readRange(): [number, number] {
@@ -51,7 +51,7 @@ function Line({ l }: { l: OddsRangeLine }) {
         </span>
         <span className="text-xs text-muted">
           {!l.player && <>{formatMarket(l.market)} · </>}
-          {l.estimated ? 'probabilidad estimada' : 'probabilidad'} <span className="font-mono font-semibold text-fg-2">{pct(l.probability)}</span> · rentable desde{' '}
+          se da {l.estimated ? 'aprox. ' : ''}<span className="font-mono font-semibold text-fg-2">{pct(l.probability)}</span> · conviene desde{' '}
           <span className="font-mono text-fg-2">{l.break_even_odds.toFixed(2)}</span>
         </span>
       </div>
@@ -69,10 +69,11 @@ function Line({ l }: { l: OddsRangeLine }) {
         ) : started ? (
           <span className="text-xs text-faint">ya empezó</span>
         ) : (
-          <span className={`font-mono text-xs font-semibold ${edge ? 'text-win' : 'text-faint'}`}>
-            {edge ? 'Elegible · ' : ''}Ventaja {signedPct(l.expected_value)}
-            {l.estimated && l.expected_value > 0 ? ' (estimada)' : ''}
-          </span>
+          edge ? (
+            <span className="font-mono text-xs font-semibold text-win">Ventaja {signedPct(l.expected_value)}</span>
+          ) : (
+            <span className="text-xs text-faint">sin ventaja</span>
+          )
         )}
       </div>
     </li>
@@ -175,7 +176,7 @@ export function OddsRangePanel({ day, kind, when, refreshKey }: {
             {likely.length > 0 && (
               <>
                 <h3 className="m-0 mt-2 text-xs font-semibold tracking-[0.12em] text-faint uppercase">
-                  Las {likely.length} más probables · sin ventaja, solo para revisar
+                  Las {likely.length} más probables · ninguna tiene ventaja, solo para revisar
                 </h3>
                 <ul className="m-0 grid list-none gap-2 p-0 md:grid-cols-2 xl:grid-cols-3">
                   {likely.map((l) => (
@@ -187,8 +188,8 @@ export function OddsRangePanel({ day, kind, when, refreshKey }: {
           </>
         )}
         <p className="m-0 text-xs text-muted">
-          Elegible = misma regla de los picks: Betano/Bwin pagan más que el precio justo de las demás casas, con precio justo directo (no
-          estimado). {HISTORY[kind]}
+          Elegible = la misma regla de los picks: Betano/Bwin pagan más de lo justo. «Conviene desde» es la cuota mínima para no perder a
+          la larga; si Betano paga menos que eso, la casa gana. {HISTORY[kind]}
         </p>
       </section>
     </details>
