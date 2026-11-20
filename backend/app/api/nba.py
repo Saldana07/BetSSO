@@ -337,6 +337,7 @@ def odds_range_lines(evals: list[NbaEvaluation], odds_min: float, odds_max: floa
 
 @router.get("/by-odds", response_model=OddsRangeResponse)
 def by_odds(kind: Kind = _KIND, odds_min: float = Query(1.30, ge=1.01, le=10), odds_max: float = Query(1.50, ge=1.01, le=10),
+            top: int = Query(5, ge=0, le=50, description="Cuántas de las más probables (sin ventaja) mostrar aparte"),
             day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, db: Session = Depends(get_db),
             settings: Settings = Depends(get_settings)):
     """Picks NBA de hoy por rango de cuota (aparte de los picks de siempre): de
@@ -381,10 +382,13 @@ def by_odds(kind: Kind = _KIND, odds_min: float = Query(1.30, ge=1.01, le=10), o
             final_score=_score(g), market=e.market, selection=e.selection,
             player=names.get(prop[0]) if prop else None, bookmaker=e.best_bookmaker, odds=odds,
             odds_at=price.at if price else e.evaluated_at, probability=fair, expected_value=fair * odds - 1,
-            break_even_odds=round(1 / fair, 2), is_win=e.is_win, estimated=e.market_fair_probability is None))
-    lines.sort(key=lambda x: (x.kickoff_utc, -x.probability))
-    return OddsRangeResponse(kind=kind, odds_min=odds_min, odds_max=odds_max, lines=lines,
-                             with_edge=sum(1 for x in lines if x.expected_value > 0))
+            break_even_odds=round(1 / fair, 2), is_win=e.is_win, estimated=e.market_fair_probability is None,
+            eligible=(e.market_fair_probability is not None
+                      and settings.min_pick_ev <= fair * odds - 1 <= settings.max_plausible_ev)))
+    eligible = sorted((x for x in lines if x.eligible), key=lambda x: -x.probability)
+    rest = sorted((x for x in lines if not x.eligible), key=lambda x: -x.probability)[:top]
+    return OddsRangeResponse(kind=kind, odds_min=odds_min, odds_max=odds_max, lines=eligible + rest,
+                             with_edge=len(eligible), total=len(lines))
 
 
 @router.get("/games/{match_id}/markets", response_model=MatchMarketsResponse)

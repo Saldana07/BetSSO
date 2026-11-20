@@ -637,6 +637,8 @@ export interface OddsRangeLine {
   break_even_odds: number
   is_win: boolean | null
   estimated: boolean
+  /** Pasa la regla de los picks con precio justo directo: ventaja real. */
+  eligible: boolean
 }
 
 export interface OddsRangeResponse {
@@ -645,6 +647,7 @@ export interface OddsRangeResponse {
   odds_max: number
   lines: OddsRangeLine[]
   with_edge: number
+  total: number
 }
 
 export interface PlanDayRecord {

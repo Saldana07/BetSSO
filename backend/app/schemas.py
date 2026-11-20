@@ -189,14 +189,19 @@ class OddsRangeLine(BaseModel):
     # Línea alternativa de un solo lado: probabilidad anclada a la principal del
     # jugador (ml/nba/alt_lines.py), no precio justo directo.
     estimated: bool = False
+    # Pasa la regla de los picks: precio justo directo (no estimado) y ventaja
+    # entre min_pick_ev y max_plausible_ev. Las estimadas nunca: medidas en lo
+    # jugado, las que "tenían ventaja" perdieron (-5.7 % en 426, 20/11).
+    eligible: bool = False
 
 
 class OddsRangeResponse(BaseModel):
     kind: str
     odds_min: float
     odds_max: float
-    lines: list[OddsRangeLine]
-    with_edge: int              # cuántas pagan más que el precio justo
+    lines: list[OddsRangeLine]  # las elegibles y, aparte, las más probables (sin ventaja)
+    with_edge: int              # cuántas son elegibles (ventaja real)
+    total: int = 0              # cuántas líneas hay en el rango
 
 
 def likely_frontier(options: list["LikelyOption"], odds_min: float, odds_max: float) -> list["LikelyOption"]:
