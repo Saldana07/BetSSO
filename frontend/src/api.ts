@@ -13,6 +13,7 @@ import type {
   RealOddsCheck,
   MatchSummary,
   ModelVsMarket,
+  OddsRangeResponse,
   NbaStatus,
   Performance,
   PickOfTheDay,
@@ -158,6 +159,13 @@ export function getCombo(day?: string): Promise<ComboDay> {
 /** Las más probables del día según las casas (no son de valor). */
 export function getLikely(day: string, scope: 'europa' | 'colombia'): Promise<LikelyResponse> {
   return getJson<LikelyResponse>(withParams('/api/likely', { day, scope, tz: LOCAL_TZ }))
+}
+
+/** Picks NBA por rango de cuota (aparte de los picks de siempre). */
+export function getNbaByOdds(day: string, kind: 'team' | 'player', min: number, max: number): Promise<OddsRangeResponse> {
+  return getJson<OddsRangeResponse>(
+    withParams('/api/nba/by-odds', { day, kind, odds_min: String(min), odds_max: String(max), tz: LOCAL_TZ }),
+  )
 }
 
 /** Prueba con cuotas reales por familia de mercado y CLV de los picks. */

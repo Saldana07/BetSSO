@@ -4,6 +4,7 @@ import type { CardSize, DailyCandidate, MatchAnalysisSummary, MatchSummary, Scop
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { Icon, type IconName } from './Icon'
 import { formatMarket, formatSelection } from './MarketLabel'
+import { NowOdds } from './NowOdds'
 
 function time(iso: string): string {
   return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
@@ -577,6 +578,10 @@ export function MatchList({
                       </>
                     )}
 
+                    {!ana.is_settled && (
+                      <NowOdds issued={odds} current={ana.current_odds} at={ana.current_odds_at} gone={ana.line_gone}
+                               min={modelProb > 0 ? Math.ceil((1.02 / modelProb) * 100) / 100 : null} bookmaker={ana.bookmaker} />
+                    )}
                     {notEligible ? (
                       <>
                         {ana.reason && (

@@ -48,7 +48,12 @@ from jobs import nba_props
 
 settings = get_settings()
 DEFAULT_HOURS = 36
-APISPORTS_FRESH = timedelta(hours=2)
+# Menos que la espera de la actualización automática (on_demand.NBA_AUTO_AGE):
+# si no, esa actualización no traería nada.
+APISPORTS_FRESH = timedelta(minutes=45)
+# Picks: una casa cuya última foto tiene más de esto no cuenta (ni como cuota
+# ni como precio justo): el usuario apuesta a la cuota de ahora.
+MAX_ODDS_AGE = timedelta(hours=6)
 DAILY_LIMIT = api_usage.DAILY_LIMIT
 # Fuera de este rango la normal es poco fiable (colas) y la línea es muy
 # alternativa: no se evalúa.
@@ -128,7 +133,7 @@ def fetch_apisports_live(db: Session, games: list[NbaGame], now: datetime) -> st
         NbaOdds.game_id.in_([g.id for g in games]))).scalars())
     todo = [g for g in games if g.id not in fresh]
     if not todo:
-        return "las cuotas de Betano/Pinnacle tienen menos de 2 horas: no se repiten"
+        return "las cuotas de Betano/Pinnacle tienen menos de 45 minutos: no se repiten"
     # El plan gratis solo deja ayer, hoy y mañana en UTC: un partido de las 19:00
     # de Colombia del día siguiente ya es pasado mañana en UTC y la API lo rechaza.
     reachable = [g for g in todo if apisports_reachable(g.tipoff_utc, now)]
@@ -200,7 +205,7 @@ def generate(db: Session, games: list[NbaGame], now: datetime, snapshot: str = "
                                            NbaEvaluation.settled_at.is_(None)))
     preds, _ = replay(load_games(db), Params(**model["params"]))
     pred = preds.set_index("id")
-    odds = odds_by_game(db, ids, snapshot)
+    odds = odds_by_game(db, ids, snapshot, since=now - MAX_ODDS_AGE if snapshot == "LIVE" else None)
     sd_m, sd_t = model["sd_margin"], model["sd_total"]
     candidates: list[NbaPrediction] = []
     n_eval = 0
@@ -338,6 +343,8 @@ def main():
     parser.add_argument("--apisports", action="store_true",
                         help="Además, cuotas de Betano/Pinnacle/... (cuota de la API de baloncesto)")
     parser.add_argument("--horas", type=float, default=DEFAULT_HOURS, help="Partidos que empiezan dentro de estas horas")
+    parser.add_argument("--apisports-horas", type=float, default=None,
+                        help="Cuotas de Betano/Pinnacle solo de los partidos de estas horas (actualización automática)")
     args = parser.parse_args()
     ensure_tables()
     now = datetime.now(timezone.utc)
@@ -357,7 +364,9 @@ def main():
         print("Líneas de ESPN:", fetch_espn_live(db, games, now), "partidos")
         print("Líneas de jugadores de ESPN:", nba_props.fetch_espn_props_live(db, games, now))
         if args.apisports:
-            print("API de baloncesto:", fetch_apisports_live(db, games, now))
+            near = [g for g in games if args.apisports_horas is None
+                    or g.tipoff_utc - now <= timedelta(hours=args.apisports_horas)]
+            print("API de baloncesto:", fetch_apisports_live(db, near, now))
         print("Picks:", generate(db, games, now))
         print("Picks de jugadores:", nba_props.generate_props(db, games, now))
     finally:

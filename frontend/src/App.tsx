@@ -41,6 +41,7 @@ import type {
   Scope,
 } from './types'
 import { useActions } from './useActions'
+import { OddsRangePanel } from './components/OddsRangePanel'
 import { dayDate, dayLabel, dayTitle, isNba, type DayOffset } from './format'
 
 type PicksState =
@@ -130,7 +131,7 @@ function App() {
   // Estable: los efectos de las acciones la usan (una función nueva en cada
   // render los relanzaría).
   const reload = useCallback(() => setRefreshKey((k) => k + 1), [])
-  const actions = useActions(scope, reload)
+  const actions = useActions(scope, reload, isNba(scope) || planView)
 
   const day = localDay(dayOffset)
   const when = dayLabel(dayOffset)
@@ -403,6 +404,9 @@ function App() {
               )}
           </section>
 
+          {isNba(scope) && (
+            <OddsRangePanel day={day} kind={scope === 'nba_players' ? 'player' : 'team'} when={when} refreshKey={refreshKey} />
+          )}
           <MatchList matches={matches} scope={scope} when={when} size={cardSize} onOpen={openMatch} />
           <CandidatesTable candidates={otherCandidates} when={when} />
           {(scope === 'europa' || scope === 'colombia') && (

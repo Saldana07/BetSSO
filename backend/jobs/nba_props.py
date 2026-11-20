@@ -100,9 +100,10 @@ def store_apisports_props(db: Session, game: NbaGame, response: list[dict], now:
     return len(rows), unparsed
 
 
-def latest_lines(db: Session, game_ids: list[str]) -> dict:
+def latest_lines(db: Session, game_ids: list[str], since: datetime | None = None) -> dict:
     """{partido: {(jugador, stat, línea): {casa: {lado: cuota}}}} con la última
-    foto de cada casa (una línea que la casa movió deja de contar)."""
+    foto de cada casa (una línea que la casa movió deja de contar). Con `since`,
+    la casa cuya última foto es anterior no cuenta."""
     rows = db.execute(select(NbaPropOdds).where(NbaPropOdds.game_id.in_(game_ids), NbaPropOdds.snapshot == "LIVE",
                                                 NbaPropOdds.player_id.isnot(None))).scalars().all()
     last_at: dict = {}
@@ -111,7 +112,8 @@ def latest_lines(db: Session, game_ids: list[str]) -> dict:
         last_at[key] = max(last_at.get(key, o.recorded_at), o.recorded_at)
     out: dict = defaultdict(lambda: defaultdict(dict))
     for o in rows:
-        if o.recorded_at == last_at[(o.game_id, o.source, o.bookmaker)]:
+        at = last_at[(o.game_id, o.source, o.bookmaker)]
+        if o.recorded_at == at and (since is None or at >= since):
             key = (o.player_id, o.stat, float(o.line))
             out[o.game_id][key].setdefault(o.bookmaker, {})[o.side] = max(
                 float(o.odds_value), out[o.game_id][key].get(o.bookmaker, {}).get(o.side, 0.0))
@@ -165,7 +167,8 @@ def generate_props(db: Session, games: list[NbaGame], now: datetime, commit: boo
                                            NbaPrediction.settled_at.is_(None), NbaPrediction.is_pick_of_day.is_(False)))
     db.execute(delete(NbaEvaluation).where(NbaEvaluation.game_id.in_(ids), NbaEvaluation.model_version == version,
                                            NbaEvaluation.settled_at.is_(None)))
-    lines = latest_lines(db, ids)
+    from jobs.nba_update import MAX_ODDS_AGE
+    lines = latest_lines(db, ids, since=now - MAX_ODDS_AGE)
     if not lines:
         if commit:
             db.commit()

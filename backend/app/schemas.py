@@ -40,6 +40,11 @@ class PickOfTheDayResponse(BaseModel):
     closing_odds: float | None = None
     # Líneas de jugadores de la NBA: a quién se refiere el pick.
     player: str | None = None
+    # Cuota de AHORA en la misma casa (NBA): la de arriba es la de emisión y
+    # puede haberse movido. None con line_gone = la casa ya no ofrece la línea.
+    current_odds: float | None = None
+    current_odds_at: datetime | None = None
+    line_gone: bool = False
 
 
 class DailyCandidateResponse(PickOfTheDayResponse):
@@ -111,6 +116,11 @@ class MatchAnalysisSummary(BaseModel):
     # La línea más probable según el modelo SOLO (sin validar, para revisar a
     # mano junto a la del mercado; en lo jugado el mercado acierta mejor).
     model_view: "ModelView | None" = None
+    # Cuota de AHORA en la misma casa (NBA): la de arriba es la de emisión y
+    # puede haberse movido. None con line_gone = la casa ya no ofrece la línea.
+    current_odds: float | None = None
+    current_odds_at: datetime | None = None
+    line_gone: bool = False
 
 
 class MatchSummary(BaseModel):
@@ -155,6 +165,38 @@ class LikelyOption(BaseModel):
     probability: float
     player: str | None = None
     is_win: bool | None = None
+
+
+class OddsRangeLine(BaseModel):
+    """Una línea NBA de Betano/Bwin dentro del rango de cuota que pide el usuario."""
+    match_id: int
+    home_team: str
+    away_team: str
+    league: str
+    kickoff_utc: datetime
+    status: str
+    final_score: str | None = None
+    market: str
+    selection: str
+    player: str | None = None
+    bookmaker: str
+    odds: float
+    odds_at: datetime | None = None
+    probability: float          # precio justo de las casas, sin su margen
+    expected_value: float       # probability * odds - 1
+    break_even_odds: float      # desde esta cuota deja de perder (1 / probabilidad)
+    is_win: bool | None = None
+    # Línea alternativa de un solo lado: probabilidad anclada a la principal del
+    # jugador (ml/nba/alt_lines.py), no precio justo directo.
+    estimated: bool = False
+
+
+class OddsRangeResponse(BaseModel):
+    kind: str
+    odds_min: float
+    odds_max: float
+    lines: list[OddsRangeLine]
+    with_edge: int              # cuántas pagan más que el precio justo
 
 
 def likely_frontier(options: list["LikelyOption"], odds_min: float, odds_max: float) -> list["LikelyOption"]:

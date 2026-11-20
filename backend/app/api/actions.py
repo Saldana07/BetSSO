@@ -77,9 +77,21 @@ def estimates(db: Session = Depends(get_db)):
 @router.post("/{action}", status_code=202)
 def launch(action: Action, auto: bool = Query(False, description="Actualización automática al abrir la página")):
     with _launch_lock:
+        if auto and action == "nba_cuotas":
+            # Cuotas NBA al día al abrir la NBA o el Plan (on_demand.nba_odds_refresh_due).
+            if on_demand.current_run() or on_demand.lock_held():
+                return {"started": False, "reason": "Hay otra acción corriendo."}
+            now = datetime.now(timezone.utc)
+            with SessionLocal() as db:
+                due, reason = on_demand.nba_odds_refresh_due(db, now)
+            if not due:
+                return {"started": False, "reason": reason}
+            on_demand.update_state(nba_auto_at=now.isoformat())
+            _spawn("nba_cuotas_auto")
+            return {"started": True, "reason": reason, **_status()}
         if auto:
             if action != "actualizar":
-                raise HTTPException(400, "Solo la actualización del día se lanza sola.")
+                raise HTTPException(400, "Solo la actualización del día y las cuotas NBA se lanzan solas.")
             if not on_demand.update_due(datetime.now(timezone.utc)):
                 return {"started": False, "reason": "La actualización de hoy ya se hizo (una por día de cuota)."}
             # Sin consultas no se lanza (ni se marca como intentada): queda

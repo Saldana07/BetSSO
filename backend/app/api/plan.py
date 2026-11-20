@@ -197,8 +197,18 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
     elif day > today:
         draft = add_lines(_candidates(db, day, zone, settings, now), day_budget, prudent=prudent)   # adelanto, sin guardar
     plan = summarize(items, budget, day_budget, prudent)
-    plan["items"] = [{**i, "result": {True: "WON", False: "LOST", "VOID": "VOID"}.get(results.get((i["kind"], i["ref_id"])))}
-                     for i in items]
+    # Cuota de ahora de lo que falta por jugar: la del plan es la de emisión.
+    from ml.nba.current_odds import current_prices
+    keys = {i["ref_id"]: (i["event"][1:], i["market"], i["selection"], i["bookmaker"]) for i in items
+            if i.get("bookmaker") and datetime.fromisoformat(i["kickoff"]) > now}
+    prices = current_prices(db, list(keys.values()))
+
+    def _now_price(i: dict) -> dict:
+        pr = prices.get(keys.get(i["ref_id"]))
+        return {"current_odds": pr.odds, "current_odds_at": pr.at.isoformat(), "line_gone": pr.odds is None} if pr else {}
+
+    plan["items"] = [{**i, "result": {True: "WON", False: "LOST", "VOID": "VOID"}.get(results.get((i["kind"], i["ref_id"]))),
+                      **_now_price(i)} for i in items]
 
     today_hist = next((h for h in history if h.day == day), None)
     staked = sum(h.stake for h in history)

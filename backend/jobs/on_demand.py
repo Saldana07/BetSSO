@@ -75,8 +75,18 @@ TITLES = {
     "completar": "Completar datos con lo que sobre",
     "nba": "Actualizar NBA",
     "nba_cuotas": "Cuotas Betano/Pinnacle (NBA)",
+    "nba_cuotas_auto": "Cuotas NBA al día (automático)",
 }
-NBA_ACTIONS = ("nba", "nba_cuotas")
+NBA_ACTIONS = ("nba", "nba_cuotas", "nba_cuotas_auto")
+# Cuotas NBA automáticas (20/11: la página mostraba cuotas más altas que las de
+# Betano porque eran de horas antes). Al abrir la NBA o el Plan del día, si los
+# partidos de las próximas NBA_AUTO_HOURS tienen cuotas de Betano de más de
+# NBA_AUTO_AGE, se traen de nuevo; nunca dos veces en NBA_AUTO_GAP y siempre
+# dejando NBA_AUTO_RESERVE consultas de baloncesto para los botones.
+NBA_AUTO_HOURS = 8
+NBA_AUTO_AGE = timedelta(minutes=60)
+NBA_AUTO_GAP = timedelta(minutes=45)
+NBA_AUTO_RESERVE = 15
 COLOMBIA_STATS_PER_NIGHT = 40   # el resto de lo que sobre, al complemento del histórico europeo
 # Combinada recomendada (modelo de forma, apartado aparte): no gasta consultas.
 COMBO_STEP = Step("Combinada recomendada (liquidar y armar)", "jobs.combo_update", fatal=False)
@@ -155,6 +165,10 @@ def steps_for(action: str, today: date) -> list[Step]:
             Step("Estadísticas del historial", "jobs.fetch_match_data", ("--tiers", "3,4")),
             Step("Liquidando lo que llegó", "jobs.settle_predictions"),
         ]
+    if action == "nba_cuotas_auto":
+        # Solo lo que cambia: sin historial, solo los partidos cercanos.
+        return [Step("NBA: cuotas de Betano/Pinnacle de los próximos partidos", "jobs.nba_update",
+                     ("--apisports", "--apisports-horas", f"{NBA_AUTO_HOURS:g}"), fatal=False)]
     if action in NBA_ACTIONS:
         return [*_nba_steps(apisports=action == "nba_cuotas"), COMBO_STEP]
     raise ValueError(f"Acción desconocida: {action}")
@@ -373,6 +387,28 @@ def run_action(action: str) -> int:
 
 
 # --- Cuánto costaría cada acción (para mostrarlo en los botones) -----------------
+
+def nba_odds_refresh_due(db: Session, now: datetime, state: dict | None = None) -> tuple[bool, str]:
+    """¿Toca traer de nuevo las cuotas NBA? (bool, por qué)."""
+    from jobs.nba_update import apisports_reachable, upcoming_games
+    state = read_state() if state is None else state
+    last = state.get("nba_auto_at")
+    if last and now - datetime.fromisoformat(last) < NBA_AUTO_GAP:
+        return False, "las cuotas NBA se trajeron hace poco"
+    games = [g for g in upcoming_games(db, now, NBA_AUTO_HOURS) if apisports_reachable(g.tipoff_utc, now)]
+    if not games:
+        return False, f"ningún partido NBA en las próximas {NBA_AUTO_HOURS} h"
+    seen = dict(db.execute(select(NbaOdds.game_id, func.max(NbaOdds.recorded_at)).where(
+        NbaOdds.source == "APISPORTS", NbaOdds.game_id.in_([g.id for g in games])).group_by(NbaOdds.game_id)).all())
+    stale = [g for g in games if g.id not in seen or now - seen[g.id] > NBA_AUTO_AGE]
+    if not stale:
+        return False, "las cuotas NBA tienen menos de una hora"
+    need = len(stale) + len({g.tipoff_utc.date() for g in stale if g.apisports_game_id is None})
+    left = api_usage.DAILY_LIMIT - api_usage.used_today(api_usage.BASKETBALL_USAGE_PATH)
+    if left - need < NBA_AUTO_RESERVE:
+        return False, f"quedan {left} consultas de baloncesto: se guardan para los botones"
+    return True, f"{len(stale)} partidos con cuotas de más de una hora ({need} consultas)"
+
 
 def estimates(db: Session, now: datetime) -> dict:
     today = now.date()

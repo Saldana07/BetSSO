@@ -1,5 +1,6 @@
 """Lectura de partidos y cuotas de la NBA desde la base de datos."""
 from collections import defaultdict
+from datetime import datetime
 
 import pandas as pd
 from sqlalchemy import select
@@ -28,10 +29,12 @@ def load_games(db: Session) -> pd.DataFrame:
     return df.sort_values(["game_date", "id"]).reset_index(drop=True)
 
 
-def odds_by_game(db: Session, game_ids: list[str], snapshot: str, source: str | None = None) -> dict:
+def odds_by_game(db: Session, game_ids: list[str], snapshot: str, source: str | None = None,
+                 since: datetime | None = None) -> dict:
     """{partido: {mercado: {casa: {selección: cuota}}}} con la foto más reciente
     de cada casa. Solo esa foto: si la casa movió la línea de -5.5 a -6.5, la
-    -5.5 vieja ya no existe y no puede contar como precio vigente."""
+    -5.5 vieja ya no existe y no puede contar como precio vigente. Con `since`,
+    la casa cuya última foto es anterior no cuenta (su precio ya no es el de ahora)."""
     q = select(NbaOdds).where(NbaOdds.game_id.in_(game_ids), NbaOdds.snapshot == snapshot)
     if source:
         q = q.where(NbaOdds.source == source)
@@ -43,7 +46,8 @@ def odds_by_game(db: Session, game_ids: list[str], snapshot: str, source: str | 
             last_at[key] = o.recorded_at
     out: dict = defaultdict(lambda: defaultdict(dict))
     for o in rows:
-        if o.recorded_at == last_at[(o.game_id, o.source, o.bookmaker)]:
+        at = last_at[(o.game_id, o.source, o.bookmaker)]
+        if o.recorded_at == at and (since is None or at >= since):
             out[o.game_id][o.market].setdefault(o.bookmaker, {})[o.selection] = float(o.odds_value)
     return out
 

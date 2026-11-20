@@ -8,6 +8,7 @@ const POLL_MS = 2500
 const CONFIRM_ABOVE = 15
 
 export const NBA_ACTIONS: ActionName[] = ['nba', 'nba_cuotas']
+const NBA_ANY: AnyActionName[] = ['nba', 'nba_cuotas', 'nba_cuotas_auto']
 
 export interface Actions {
   status: ActionStatus | null
@@ -25,7 +26,12 @@ export interface Actions {
  *  (AUTO_UPDATE_HOUR en backend/.env) y antes de las 19:00, cuando se renueva
  *  la cuota. (La verificación de antes de la renovación la lanza el backend,
  *  no la página.) Solo se sondea el estado mientras algo corre. */
-export function useActions(scope: Scope, onFinished: () => void): Actions {
+/** Cada cuánto se pregunta si toca traer cuotas NBA nuevas (lo decide el
+ *  backend: partidos en las próximas 8 h con cuotas de más de una hora y
+ *  consultas de baloncesto de sobra; on_demand.nba_odds_refresh_due). */
+const NBA_ODDS_CHECK_MS = 5 * 60 * 1000
+
+export function useActions(scope: Scope, onFinished: () => void, watchNbaOdds = false): Actions {
   const isNba = isNbaScope(scope)
   const [status, setStatus] = useState<ActionStatus | null>(null)
   const [estimates, setEstimates] = useState<ActionEstimates | null>(null)
@@ -75,6 +81,18 @@ export function useActions(scope: Scope, onFinished: () => void): Actions {
     getActionEstimates().then(setEstimates).catch(() => undefined)
   }, [refresh, launch])
 
+  // Cuotas NBA al día mientras se mira la NBA o el Plan del día: Betano mueve
+  // las líneas y la página mostraba cuotas más altas que las de la casa.
+  useEffect(() => {
+    if (!watchNbaOdds) return
+    const check = () => {
+      if (document.visibilityState === 'visible') launch('nba_cuotas', true)
+    }
+    check()
+    const id = window.setInterval(check, NBA_ODDS_CHECK_MS)
+    return () => window.clearInterval(id)
+  }, [watchNbaOdds, launch])
+
   const running = status?.running ?? null
   useEffect(() => {
     if (!running) return
@@ -94,7 +112,7 @@ export function useActions(scope: Scope, onFinished: () => void): Actions {
 
   // La actualización del día también trae la NBA: cuenta en los dos apartados.
   const inThisSection = (a: AnyActionName) =>
-    a === 'actualizar' || (NBA_ACTIONS as AnyActionName[]).includes(a) === isNba
+    a === 'actualizar' || NBA_ANY.includes(a) === isNba
   const latest = status
     ? (Object.entries(status.last) as [AnyActionName, ActionResult][])
         .filter(([a]) => inThisSection(a))

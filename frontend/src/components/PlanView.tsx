@@ -5,6 +5,7 @@ import type { DayPlan, PlanItem } from '../types'
 import { DayTabs } from './Controls'
 import { Icon } from './Icon'
 import { formatMarket, formatSelection } from './MarketLabel'
+import { NowOdds } from './NowOdds'
 
 const cop = (v: number) => v.toLocaleString('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 })
 const signedCop = (v: number) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${cop(Math.abs(v))}`
@@ -113,6 +114,12 @@ function Option({ item, index, day, onSaved }: { item: PlanItem; index: number; 
           </dd>
           {item.min_odds != null && (
             <dd className="m-0 text-xs font-semibold text-warn">Apuesta solo si paga {item.min_odds.toFixed(2)} o más</dd>
+          )}
+          {!item.result && (
+            <dd className="m-0">
+              <NowOdds issued={item.odds} current={item.current_odds} at={item.current_odds_at} gone={item.line_gone}
+                       min={item.min_odds} bookmaker={item.bookmaker} />
+            </dd>
           )}
         </div>
         <div>

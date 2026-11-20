@@ -19,14 +19,16 @@ from app.database import get_db
 from app.models import NbaEvaluation, NbaGame, NbaOdds, NbaPlayerGame, NbaPrediction
 from app.schemas import (
     DailyCandidateResponse, LikelyOption, MarketRow, MatchAnalysisSummary, ModelView, likely_frontier, MatchMarketsResponse, MatchSummary, ModelVsMarketFamily,
-    ModelVsMarketResponse, NbaStatus, PerformanceResponse, PickOfTheDayResponse,
+    ModelVsMarketResponse, NbaStatus, OddsRangeLine, OddsRangeResponse, PerformanceResponse, PickOfTheDayResponse,
 )
+from ml.nba.current_odds import Price, current_prices
 from ml.nba.dataset import MODEL_SEASON_TYPES
 from ml.nba.sources import fetch_espn_injuries, parse_espn_injuries, season_of
 from ml.nba.store import nickname
 from ml.nba.train import VALIDATION_PATH
 from ml.value_betting.confidence import SkillEvidence, confidence_label
 from ml.value_betting.ev_kelly import closing_line_value
+from ml.value_betting.bankroll_plan import line_family
 from ml.value_betting.model_vs_market import EvaluationRow, compare, market_family
 from jobs.nba_props import actual_value, parse_props_market, player_names, props_coverage
 from ml.nba.props import load_props_model
@@ -59,8 +61,21 @@ def _score(g: NbaGame) -> str | None:
     return f"{g.home_pts}-{g.away_pts}" if g.status == "FINISHED" and g.home_pts is not None else None
 
 
+def _prices(db: Session, preds) -> dict[int, Price]:
+    """Cuota de ahora de los picks sin liquidar (la guardada es la de emisión)."""
+    open_ = [p for p in preds if p.settled_at is None and p.bookmaker]
+    got = current_prices(db, [(p.game_id, p.market, p.selection, p.bookmaker) for p in open_])
+    return {p.id: got[k] for p in open_ if (k := (p.game_id, p.market, p.selection, p.bookmaker)) in got}
+
+
+def _current_fields(price: Price | None) -> dict:
+    if price is None:
+        return {}
+    return {"current_odds": price.odds, "current_odds_at": price.at, "line_gone": price.odds is None}
+
+
 def _to_response(p: NbaPrediction, cls=PickOfTheDayResponse, names: dict[int, str] | None = None,
-                 db: Session | None = None):
+                 db: Session | None = None, price: Price | None = None):
     g = p.game
     prop = parse_props_market(p.market) if p.model_version.startswith("nba-props") else None
     actual = None
@@ -87,6 +102,7 @@ def _to_response(p: NbaPrediction, cls=PickOfTheDayResponse, names: dict[int, st
         # Sin historial de picks en vivo todavía: experimental (su contador es la validación).
         confidence_label=confidence_label(float(p.expected_value), SkillEvidence(None, None, None)),
         is_pick_of_day=p.is_pick_of_day,
+        **_current_fields(price),
     )
 
 
@@ -139,7 +155,8 @@ def top_picks(min_confidence: ConfidenceLevel | None = None, day: date | None = 
               settings: Settings = Depends(get_settings)):
     picks = _day_picks(db, day, tz, True, settings, kind)
     names = _names(db, [p.market for p in picks])
-    responses = _filter([_to_response(p, names=names, db=db) for p in picks], min_confidence)
+    prices = _prices(db, picks)
+    responses = _filter([_to_response(p, names=names, db=db, price=prices.get(p.id)) for p in picks], min_confidence)
     if not responses:
         raise HTTPException(404, "No hay picks de la NBA ese día.")
     return responses
@@ -151,7 +168,8 @@ def daily_candidates(min_confidence: ConfidenceLevel | None = None, day: date | 
                      settings: Settings = Depends(get_settings)):
     picks = _day_picks(db, day, tz, False, settings, kind)
     names = _names(db, [p.market for p in picks])
-    return _filter([_to_response(p, DailyCandidateResponse, names, db) for p in picks], min_confidence)
+    prices = _prices(db, picks)
+    return _filter([_to_response(p, DailyCandidateResponse, names, db, prices.get(p.id)) for p in picks], min_confidence)
 
 
 @router.get("/games/today", response_model=list[MatchSummary])
@@ -180,6 +198,7 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
     for p in preds:
         top_pred_by_game.setdefault(p.game_id, p)
 
+    top_prices = _prices(db, list(top_pred_by_game.values()))
     missing_ids = [gid for gid in ids if gid not in top_pred_by_game]
     top_eval_by_game: dict[str, NbaEvaluation] = {}
     model_top: dict[str, NbaEvaluation] = {}     # lo que prefiere el modelo solo, para revisar
@@ -247,6 +266,7 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                 is_win=p.is_win,
                 profit_loss=float(p.profit_loss) if p.profit_loss is not None else None,
                 player=p_name,
+                **_current_fields(top_prices.get(p.id)),
             )
         e = top_eval_by_game.get(gid)
         if e is not None:
@@ -291,6 +311,80 @@ def games_of_day(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, kind
                                  if kind == "player" and (pp := parse_props_market(o.market)) else o
                                  for o in likely_by_game.get(g.id, [])])
             for g in games]
+
+
+def odds_range_lines(evals: list[NbaEvaluation], odds_min: float, odds_max: float, allowed,
+                     prob_of=None) -> list[tuple[NbaEvaluation, float]]:
+    """Líneas de las casas del usuario con cuota en [odds_min, odds_max], de la
+    más probable (precio justo de las casas) a la menos. Sin repetir apuestas que
+    ganan y pierden juntas: una por mercado del partido (todos los totales son
+    uno; hándicap y ganador, otro) y una por jugador."""
+    prob_of = prob_of or (lambda e: float(e.market_fair_probability) if e.market_fair_probability is not None else None)
+    ok = [(e, pr) for e in evals if allowed(e.best_bookmaker) and odds_min <= float(e.best_odds) <= odds_max
+          and (pr := prob_of(e)) is not None]
+    ok.sort(key=lambda x: (-x[1], -float(x[0].best_odds)))
+    seen: set = set()
+    out = []
+    for e, pr in ok:
+        prop = parse_props_market(e.market)
+        key = (e.game_id, ("P", prop[0]) if prop else line_family(e.market))
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((e, pr))
+    return out
+
+
+@router.get("/by-odds", response_model=OddsRangeResponse)
+def by_odds(kind: Kind = _KIND, odds_min: float = Query(1.30, ge=1.01, le=10), odds_max: float = Query(1.50, ge=1.01, le=10),
+            day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, db: Session = Depends(get_db),
+            settings: Settings = Depends(get_settings)):
+    """Picks NBA de hoy por rango de cuota (aparte de los picks de siempre): de
+    cada partido, las líneas de Betano/Bwin con cuota en el rango, ordenadas por
+    probabilidad. La probabilidad es el precio justo de las casas; la ventaja
+    dice si Betano paga más que eso (casi nunca en cuotas bajas: su margen)."""
+    if odds_min > odds_max:
+        odds_min, odds_max = odds_max, odds_min
+    start, end = _day_bounds(day, tz)
+    games = {g.id: g for g in db.execute(select(NbaGame).where(NbaGame.tipoff_utc >= start, NbaGame.tipoff_utc < end)).scalars()}
+    evals = db.execute(select(NbaEvaluation).where(
+        NbaEvaluation.game_id.in_(list(games)), NbaEvaluation.model_version == _version(kind, settings))).scalars().all() \
+        if games else []
+    prob_of = None
+    if kind == "player":
+        # Las alternativas de Betano (un solo lado) no tienen precio justo directo:
+        # se ancla a la línea principal del jugador (ml/nba/alt_lines.py).
+        from ml.nba.alt_lines import anchored_probability, main_lines
+        model = load_props_model()
+        alphas = model["alphas"] if model else {}
+        mains = main_lines(evals)
+
+        def prob_of(e):
+            if e.market_fair_probability is not None:
+                return float(e.market_fair_probability)
+            prop = parse_props_market(e.market)
+            main = mains.get((e.game_id, prop[0], prop[1])) if prop else None
+            if main is None or prop[1] not in alphas:
+                return None
+            return anchored_probability(*main, prop[2], e.selection, alphas[prop[1]])
+    chosen = odds_range_lines(evals, odds_min, odds_max, settings.bookmaker_allowed, prob_of)
+    names = _names(db, [e.market for e, _ in chosen])
+    prices = current_prices(db, [(e.game_id, e.market, e.selection, e.best_bookmaker) for e, _ in chosen])
+    lines = []
+    for e, fair in chosen:
+        g, odds = games[e.game_id], float(e.best_odds)
+        prop = parse_props_market(e.market)
+        price = prices.get((e.game_id, e.market, e.selection, e.best_bookmaker))
+        lines.append(OddsRangeLine(
+            match_id=int(g.id), home_team=g.home_team.name, away_team=g.away_team.name,
+            league=LEAGUE_LABEL.get(g.season_type, "NBA"), kickoff_utc=g.tipoff_utc, status=g.status,
+            final_score=_score(g), market=e.market, selection=e.selection,
+            player=names.get(prop[0]) if prop else None, bookmaker=e.best_bookmaker, odds=odds,
+            odds_at=price.at if price else e.evaluated_at, probability=fair, expected_value=fair * odds - 1,
+            break_even_odds=round(1 / fair, 2), is_win=e.is_win, estimated=e.market_fair_probability is None))
+    lines.sort(key=lambda x: (x.kickoff_utc, -x.probability))
+    return OddsRangeResponse(kind=kind, odds_min=odds_min, odds_max=odds_max, lines=lines,
+                             with_edge=sum(1 for x in lines if x.expected_value > 0))
 
 
 @router.get("/games/{match_id}/markets", response_model=MatchMarketsResponse)

@@ -31,6 +31,10 @@ export interface PickOfTheDay {
   min_odds: number | null
   /** Líneas de jugadores de la NBA: a quién se refiere el pick. */
   player?: string | null
+  /** NBA: cuota de ahora en la misma casa (la de arriba es la de emisión). */
+  current_odds?: number | null
+  current_odds_at?: string | null
+  line_gone?: boolean
 }
 
 export interface DailyCandidate extends PickOfTheDay {
@@ -118,6 +122,10 @@ export interface MatchAnalysisSummary {
   reason?: string | null
   /** Lo que prefiere el modelo solo (sin validar): para revisar a mano. */
   model_view?: ModelView | null
+  /** NBA: cuota de ahora en la misma casa (la de arriba es la de emisión). */
+  current_odds?: number | null
+  current_odds_at?: string | null
+  line_gone?: boolean
 }
 
 export interface ModelView {
@@ -346,7 +354,7 @@ export interface ColombiaStatus {
 /** Botones que gastan cuota de API-Football. */
 export type ActionName = 'actualizar' | 'cuotas' | 'verificar' | 'completar' | 'nba' | 'nba_cuotas'
 /** Más la que lanza el backend solo antes de renovarse la cuota (sin botón). */
-export type AnyActionName = ActionName | 'verificar_auto'
+export type AnyActionName = ActionName | 'verificar_auto' | 'nba_cuotas_auto'
 
 export interface ActionRun {
   action: AnyActionName
@@ -602,6 +610,41 @@ export interface PlanItem {
   result?: 'WON' | 'LOST' | 'VOID' | null
   min_odds?: number
   real?: { stake: number; odds: number } | null
+  /** NBA: cuota de ahora en la misma casa (la de arriba es la de emisión). */
+  current_odds?: number | null
+  current_odds_at?: string | null
+  line_gone?: boolean
+}
+
+/** Picks NBA por rango de cuota (GET /api/nba/by-odds). */
+export interface OddsRangeLine {
+  match_id: number
+  home_team: string
+  away_team: string
+  league: string
+  kickoff_utc: string
+  status: string
+  final_score: string | null
+  market: string
+  selection: string
+  player?: string | null
+  bookmaker: string
+  odds: number
+  odds_at: string | null
+  /** Precio justo de las casas (sin margen); en las alternativas de jugador, anclado a su línea principal. */
+  probability: number
+  expected_value: number
+  break_even_odds: number
+  is_win: boolean | null
+  estimated: boolean
+}
+
+export interface OddsRangeResponse {
+  kind: 'team' | 'player'
+  odds_min: number
+  odds_max: number
+  lines: OddsRangeLine[]
+  with_edge: number
 }
 
 export interface PlanDayRecord {
