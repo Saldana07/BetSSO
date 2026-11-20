@@ -24,7 +24,8 @@ const HISTORY = {
 function readRange(): [number, number] {
   try {
     const v = JSON.parse(localStorage.getItem(STORE) ?? '')
-    if (Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === 'number' && n > 1)) return [v[0], v[1]]
+    const p = Array.isArray(v) ? PRESETS.find(([a, b]) => a === v[0] && b === v[1]) : undefined
+    if (p) return p
   } catch {
     /* sin almacenamiento: el rango de siempre */
   }
@@ -88,7 +89,6 @@ export function OddsRangePanel({ day, kind, when, refreshKey }: {
   refreshKey: number
 }) {
   const [range, setRange] = useState<[number, number]>(readRange)
-  const [draft, setDraft] = useState(() => range.map((n) => n.toFixed(2)))
   const [data, setData] = useState<OddsRangeResponse | null>(null)
   const [error, setError] = useState(false)
 
@@ -111,17 +111,7 @@ export function OddsRangePanel({ day, kind, when, refreshKey }: {
     }
   }, [day, kind, range, refreshKey])
 
-  const apply = (a: number, b: number) => {
-    const lo = Math.min(a, b)
-    const hi = Math.max(a, b)
-    setRange([lo, hi])
-    setDraft([lo.toFixed(2), hi.toFixed(2)])
-  }
-  const applyDraft = () => {
-    const [a, b] = draft.map((s) => Number(s.replace(',', '.')))
-    if (a > 1 && b > 1) apply(a, b)
-    else setDraft(range.map((n) => n.toFixed(2)))
-  }
+  const apply = (a: number, b: number) => setRange([a, b])
 
   const lines = data?.lines ?? []
   const eligible = lines.filter((l) => l.eligible)
@@ -144,34 +134,7 @@ export function OddsRangePanel({ day, kind, when, refreshKey }: {
       </summary>
       <section aria-label={`${title} de ${when}`} className="flex flex-col gap-3 px-4 pb-6 sm:px-6">
         <div className="flex flex-wrap items-end gap-3">
-          <form
-            className="flex items-end gap-2"
-            onSubmit={(e) => {
-              e.preventDefault()
-              applyDraft()
-            }}
-          >
-            {(['Desde', 'Hasta'] as const).map((label, i) => (
-              <label key={label} className="flex flex-col gap-1 text-xs text-muted">
-                {label}
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={1.01}
-                  max={10}
-                  step={0.05}
-                  value={draft[i]}
-                  onChange={(e) => setDraft((d) => (i === 0 ? [e.target.value, d[1]] : [d[0], e.target.value]))}
-                  onBlur={applyDraft}
-                  className="h-11 w-24 rounded-xl border border-ink-600 bg-ink-850 px-3 font-mono text-base text-fg focus:border-sky focus:outline-none"
-                />
-              </label>
-            ))}
-            <button type="submit" className="h-11 rounded-xl bg-ink-700 px-4 text-sm font-semibold text-fg hover:bg-ink-600">
-              Buscar
-            </button>
-          </form>
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Rangos rápidos">
+          <div className="flex flex-wrap gap-2" role="group" aria-label="Rango de cuota">
             {PRESETS.map(([a, b]) => {
               const on = range[0] === a && range[1] === b
               return (
