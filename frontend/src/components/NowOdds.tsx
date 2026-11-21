@@ -7,6 +7,16 @@ export function ago(iso: string): string {
   return `hace ${h} h${min % 60 ? ` ${min % 60} min` : ''}`
 }
 
+/** Pick con cuota de Bet365 (referencia): dónde y desde cuánto apostarlo. */
+export function ReferenceNote({ bookmaker, min, className = '' }: { bookmaker?: string | null; min?: number | null; className?: string }) {
+  return (
+    <p className={`m-0 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-xs font-semibold text-warn ${className}`}>
+      Cuota de {bookmaker ?? 'una casa de referencia'}: solo referencia, ahí no apuestas.
+      {min != null ? ` En Betano apuéstala solo si paga ${min.toFixed(2)} o más.` : ' Búscala en Betano y compara.'}
+    </p>
+  )
+}
+
 export function NowOdds({ issued, current, at, gone, min, bookmaker, className = '' }: {
   issued: number
   current?: number | null

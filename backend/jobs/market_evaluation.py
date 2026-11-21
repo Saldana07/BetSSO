@@ -111,6 +111,13 @@ def evaluate_match(
                 continue
             if o.selection not in best or o.odds_value > best[o.selection].odds_value:
                 best[o.selection] = o
+        # Casas de referencia (Bet365) solo donde las del usuario no tienen el
+        # mercado: así un pick de Betano nunca se cambia por uno de Bet365.
+        if not best:
+            for o in odds_rows:
+                if settings.is_reference(o.bookmaker) and (
+                        o.selection not in best or o.odds_value > best[o.selection].odds_value):
+                    best[o.selection] = o
 
         for selection, o in best.items():
             model_prob = probabilities.get(f"{market}_{selection}")

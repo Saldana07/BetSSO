@@ -59,7 +59,7 @@ def upcoming_needing_odds(db: Session, now: datetime, hours: float = DEFAULT_HOU
     # Betano/Bwin ni ofrecen).
     ids = [m.id for m in out]
     with_pick = set(db.execute(select(Prediction.match_id).where(Prediction.match_id.in_(ids))).scalars()) if ids else set()
-    allowed = [b for b in settings.allowed_bookmaker_set] if settings.allowed_bookmaker_set else None
+    allowed = list(settings.allowed_bookmaker_set | settings.reference_bookmaker_set) if settings.allowed_bookmaker_set else None
     covered = set(db.execute(select(Odds.match_id).where(
         Odds.match_id.in_(ids), func.lower(Odds.bookmaker).in_(allowed))).scalars()) if ids and allowed else set(ids)
     out.sort(key=lambda m: (m.id not in with_pick, m.id not in covered, m.kickoff_utc))

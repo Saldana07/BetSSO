@@ -53,7 +53,7 @@ def leagues_with_count_markets(db: Session, days: int = 60) -> set[int]:
     for lg, mid in db.execute(select(Match.league_id, Odds.match_id).join(Match, Match.id == Odds.match_id)
                               .where(Odds.snapshot_type == "LIVE", Odds.recorded_at > since).distinct()).all():
         queried.setdefault(lg, set()).add(mid)
-    allowed = sorted(settings.allowed_bookmaker_set)
+    allowed = sorted(settings.allowed_bookmaker_set | settings.reference_bookmaker_set) if settings.allowed_bookmaker_set else []
     counted: dict[int, set[int]] = {}
     q = (select(Match.league_id, Odds.match_id).join(Match, Match.id == Odds.match_id)
          .where(Odds.snapshot_type == "LIVE", Odds.recorded_at > since, or_(*[Odds.market.like(p) for p in COUNT_MARKETS])))
@@ -72,10 +72,19 @@ def prioritize(db: Session, matches: list[Match]) -> list[Match]:
     return sorted(matches, key=lambda m: (0 if is_colombian(m) else 1 if m.league_id in rich else 2, m.kickoff_utc))
 
 
-def odds_budget_left() -> int:
+def odds_budget_left(now: datetime | None = None) -> int:
+    """Lo que queda del tope de cuotas. De noche (de la renovación a las 6:00
+    hora local) solo hasta odds_night_budget: el resto es para la mañana,
+    cuando las cuotas sirven para los partidos del día."""
+    from zoneinfo import ZoneInfo
+
     from ml.ingestion import api_usage
     spent = api_usage.breakdown().get("cuotas", 0)
-    return max(0, min(settings.odds_daily_budget - spent, api_usage.DAILY_LIMIT - api_usage.used_today()))
+    cap = settings.odds_daily_budget
+    hour = (now or datetime.now(timezone.utc)).astimezone(ZoneInfo(settings.local_timezone)).hour
+    if hour < 6 or hour >= 19:
+        cap = min(cap, settings.odds_night_budget)
+    return max(0, min(cap - spent, api_usage.DAILY_LIMIT - api_usage.used_today()))
 
 
 # Cuotas por liga (una consulta por liga y día en vez de una por partido).

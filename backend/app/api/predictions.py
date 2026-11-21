@@ -422,7 +422,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             else:
                 continue
             ev_rule = p_rule * odds_val - 1
-            if not settings.bookmaker_allowed(e.best_bookmaker):
+            if not settings.football_bookmaker_ok(e.best_bookmaker):
                 reason = "Solo la ofrecen casas que no usas"
             elif not settings.odds_min <= odds_val <= settings.odds_max:
                 reason = f"Cuota fuera de {settings.odds_min:.2f}–{settings.odds_max:.2f}"
@@ -438,7 +438,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
                 reason = f"Ventaja sospechosa (más del {settings.max_plausible_ev * 100:.0f}%)"
             else:
                 reason = "No pasó la revisión final del pick"
-            usable = settings.bookmaker_allowed(e.best_bookmaker) and settings.odds_min <= odds_val <= settings.odds_max
+            usable = settings.football_bookmaker_ok(e.best_bookmaker) and settings.odds_min <= odds_val <= settings.odds_max
             options.append((usable, ev_rule, p_rule, reason, e))
         if not options:
             return None
@@ -446,7 +446,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
         odds_val = float(e.best_odds)
         # La línea más probable según el modelo solo (en tus casas y en el rango
         # de cuota de los picks), para ponerla al lado de la del mercado.
-        mine = [x for x in evals_by_match.get(m_id, []) if settings.bookmaker_allowed(x.best_bookmaker)
+        mine = [x for x in evals_by_match.get(m_id, []) if settings.football_bookmaker_ok(x.best_bookmaker)
                 and settings.odds_min <= float(x.best_odds) <= settings.odds_max]
         top = max(mine, key=lambda x: (float(x.model_probability), float(x.best_odds)), default=None)
         model_view = ModelView(

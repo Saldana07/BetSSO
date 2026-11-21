@@ -40,6 +40,15 @@ class PickOfTheDayResponse(BaseModel):
     closing_odds: float | None = None
     # Líneas de jugadores de la NBA: a quién se refiere el pick.
     player: str | None = None
+    # Cuota de una casa de REFERENCIA (Bet365): sirve para ver el valor, pero
+    # se apuesta en Betano solo si paga la cuota mínima o más.
+    reference_only: bool = False
+
+    @model_validator(mode="after")
+    def _mark_reference(self):
+        from app.core.config import get_settings
+        self.reference_only = get_settings().is_reference(self.bookmaker)
+        return self
     # Cuota de AHORA en la misma casa (NBA): la de arriba es la de emisión y
     # puede haberse movido. None con line_gone = la casa ya no ofrece la línea.
     current_odds: float | None = None
@@ -116,6 +125,15 @@ class MatchAnalysisSummary(BaseModel):
     # La línea más probable según el modelo SOLO (sin validar, para revisar a
     # mano junto a la del mercado; en lo jugado el mercado acierta mejor).
     model_view: "ModelView | None" = None
+    # Cuota de una casa de REFERENCIA (Bet365): sirve para ver el valor, pero
+    # se apuesta en Betano solo si paga la cuota mínima o más.
+    reference_only: bool = False
+
+    @model_validator(mode="after")
+    def _mark_reference(self):
+        from app.core.config import get_settings
+        self.reference_only = get_settings().is_reference(self.bookmaker)
+        return self
     # Cuota de AHORA en la misma casa (NBA): la de arriba es la de emisión y
     # puede haberse movido. None con line_gone = la casa ya no ofrece la línea.
     current_odds: float | None = None

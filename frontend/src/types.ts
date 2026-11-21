@@ -31,6 +31,8 @@ export interface PickOfTheDay {
   min_odds: number | null
   /** Líneas de jugadores de la NBA: a quién se refiere el pick. */
   player?: string | null
+  /** Cuota de una casa de referencia (Bet365): no se apuesta ahí; buscarla en Betano. */
+  reference_only?: boolean
   /** NBA: cuota de ahora en la misma casa (la de arriba es la de emisión). */
   current_odds?: number | null
   current_odds_at?: string | null
@@ -122,6 +124,8 @@ export interface MatchAnalysisSummary {
   reason?: string | null
   /** Lo que prefiere el modelo solo (sin validar): para revisar a mano. */
   model_view?: ModelView | null
+  /** Cuota de una casa de referencia (Bet365): no se apuesta ahí; buscarla en Betano. */
+  reference_only?: boolean
   /** NBA: cuota de ahora en la misma casa (la de arriba es la de emisión). */
   current_odds?: number | null
   current_odds_at?: string | null

@@ -66,7 +66,12 @@ class Settings(BaseSettings):
     # no quedó nada para verificar resultados. Lo que no entra se prioriza
     # (ml/ingestion/sync_odds.py: Colombia, ligas con mercados de conteo en las
     # casas del usuario, el resto).
-    odds_daily_budget: int = 30
+    odds_daily_budget: int = 70
+    # De ese tope, lo máximo entre la renovación (19:00) y las 6:00: el 21/11 se
+    # gastaron las 30 a la 1 a. m. y la actualización del mediodía trajo 0.
+    odds_night_budget: int = 20
+    # Resultados, partidos del día y verificación: la cuota que no es de cuotas.
+    # 100 - 70 = 30 (CLOSING_EVAL_RESERVE en jobs/settle_predictions.py).
     # Plan del día: presupuesto máximo diario de apuestas del usuario (COP).
     daily_budget_cop: int = 30000
     # EV mínimo para que algo cuente como pick. Un +0.7% no es una recomendación:
@@ -78,6 +83,12 @@ class Settings(BaseSettings):
     # bloqueada en Colombia), el EV mostrado no es el del usuario. La
     # probabilidad "justa" del mercado se sigue calculando con TODAS las casas.
     allowed_bookmakers: str = ""
+    # Casas de REFERENCIA (solo fútbol): el usuario no apuesta ahí, pero sus
+    # líneas sirven para encontrar valor en mercados que sus casas no publican
+    # (tiros y tiros a puerta solo los trae Bet365). Se usan solo donde no hay
+    # cuota de una casa permitida; el pick muestra la cuota mínima para
+    # buscarla en Betano.
+    reference_bookmakers: str = "Bet365"
 
     @property
     def allowed_bookmaker_set(self) -> frozenset[str]:
@@ -86,6 +97,17 @@ class Settings(BaseSettings):
     def bookmaker_allowed(self, bookmaker: str | None) -> bool:
         allowed = self.allowed_bookmaker_set
         return not allowed or (bookmaker or "").lower() in allowed
+
+    @property
+    def reference_bookmaker_set(self) -> frozenset[str]:
+        return frozenset(b.strip().lower() for b in self.reference_bookmakers.split(",") if b.strip())
+
+    def is_reference(self, bookmaker: str | None) -> bool:
+        return (not self.bookmaker_allowed(bookmaker)) and (bookmaker or "").lower() in self.reference_bookmaker_set
+
+    def football_bookmaker_ok(self, bookmaker: str | None) -> bool:
+        """Fútbol: casas del usuario y, donde ellas no tengan el mercado, las de referencia."""
+        return self.bookmaker_allowed(bookmaker) or self.is_reference(bookmaker)
 
 
 @lru_cache

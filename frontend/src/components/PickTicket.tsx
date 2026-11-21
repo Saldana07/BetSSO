@@ -3,7 +3,7 @@ import type { PickOfTheDay, Scope } from '../types'
 import { ConfidenceBadge } from './ConfidenceBadge'
 import { Icon } from './Icon'
 import { formatMarket, formatSelection } from './MarketLabel'
-import { NowOdds } from './NowOdds'
+import { NowOdds, ReferenceNote } from './NowOdds'
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`
 
@@ -333,6 +333,7 @@ export function PickTicket({
               <NowOdds issued={pick.bookmaker_odds} current={pick.current_odds} at={pick.current_odds_at}
                        gone={pick.line_gone} min={pick.min_odds} bookmaker={pick.bookmaker} />
             )}
+            {pick.reference_only && !pick.is_settled && <ReferenceNote bookmaker={pick.bookmaker} min={pick.min_odds} />}
             <ProbGauge
               model={pick.model_probability}
               implied={pick.implied_probability}
@@ -462,6 +463,7 @@ export function PickTicket({
           <NowOdds issued={pick.bookmaker_odds} current={pick.current_odds} at={pick.current_odds_at}
                    gone={pick.line_gone} min={pick.min_odds} bookmaker={pick.bookmaker} />
         )}
+        {pick.reference_only && !pick.is_settled && <ReferenceNote bookmaker={pick.bookmaker} min={pick.min_odds} />}
 
         {/* El pronóstico */}
         <div className="flex flex-col gap-1 rounded-2xl border border-ink-700/60 bg-ink-800/60 px-4 py-3">
