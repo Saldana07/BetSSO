@@ -23,6 +23,7 @@ import { ModelVsMarket } from './components/ModelVsMarket'
 import { PickTicket } from './components/PickTicket'
 import { LikelyList } from './components/LikelyList'
 import { ModelLinesCard } from './components/ModelLinesCard'
+import { PriceTrial } from './components/PriceTrial'
 import { RealOddsCard } from './components/RealOddsCard'
 import { EmptyPicks } from './components/PicksExtras'
 import { ColombiaCard, NbaDataCard, NbaPropsValidationCard, NbaSeasonCard, NbaValidationCard } from './components/Sections'
@@ -404,6 +405,7 @@ function App() {
               )}
           </section>
 
+          {scope === 'europa' && <PriceTrial day={day} when={when} refreshKey={refreshKey} />}
           {isNba(scope) && (
             <OddsRangePanel day={day} kind={scope === 'nba_players' ? 'player' : 'team'} when={when} refreshKey={refreshKey} />
           )}

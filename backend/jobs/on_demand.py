@@ -39,7 +39,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import exists, func, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -427,7 +427,8 @@ def estimates(db: Session, now: datetime) -> dict:
     has_closing = exists().where(Odds.match_id == Match.id, Odds.snapshot_type == "CLOSING")
     closing = db.execute(
         select(func.count(func.distinct(Match.id))).join(Prediction, Prediction.match_id == Match.id).where(
-            Prediction.closing_odds.is_(None), Prediction.is_pick_of_day.is_(True), Match.status == "FINISHED",
+            Prediction.closing_odds.is_(None), Match.status == "FINISHED",
+            or_(Prediction.is_pick_of_day.is_(True), Prediction.model_version == get_settings().price_model_version),
             Match.kickoff_utc > now - CLOSING_WINDOW, ~has_closing)
     ).scalar_one()
 

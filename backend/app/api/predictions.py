@@ -316,6 +316,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             .join(Match, Prediction.match_id == Match.id)
             .where(
                 Match.kickoff_utc >= start, Match.kickoff_utc < end,
+                Prediction.model_version == _version(scope, settings),
                 or_(Prediction.is_pick_of_day.is_(True), eligible_cond),
             )
         ).scalars().all()
@@ -549,7 +550,8 @@ def get_match_markets(
 
     picked = {
         (p.market, p.selection)
-        for p in db.execute(select(Prediction).where(Prediction.match_id == match_id, Prediction.is_pick_of_day.is_(True))).scalars().all()
+        for p in db.execute(select(Prediction).where(
+            Prediction.match_id == match_id, Prediction.is_pick_of_day.is_(True), Prediction.model_version == version)).scalars().all()
     }
 
     rows: list[MarketRow] = []

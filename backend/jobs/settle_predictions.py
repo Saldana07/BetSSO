@@ -14,7 +14,7 @@ Uso:
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -139,12 +139,14 @@ def settle(db: Session) -> dict:
 
     # El cierre se captura para TODO pick de partido terminado que aún no lo
     # tenga (también los ya liquidados antes de existir esta métrica).
-    # Cierre (1 consulta por partido) solo de los picks del día: candidatos y
+    # Cierre (1 consulta por partido) solo de los picks del día y de las
+    # líneas por precio en seguimiento (pocas, aprobado el 24/11): candidatos y
     # apuestas de valor ya no gastan cuota (pedido del usuario, 31/10).
     needs_closing = db.execute(
         select(Prediction)
         .join(Match, Prediction.match_id == Match.id)
-        .where(Prediction.closing_odds.is_(None), Prediction.is_pick_of_day.is_(True), Match.status == "FINISHED",
+        .where(Prediction.closing_odds.is_(None), Match.status == "FINISHED",
+               or_(Prediction.is_pick_of_day.is_(True), Prediction.model_version == settings.price_model_version),
                Match.kickoff_utc > now - CLOSING_WINDOW)
     ).scalars().all()
     stats["closing_captured"] = _capture_closing_odds(db, needs_closing)

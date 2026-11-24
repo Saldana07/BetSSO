@@ -23,6 +23,10 @@ class Settings(BaseSettings):
     # rechazaba la línea de córners con MÁS habilidad.
     min_historical_skill: float = 0.0
     model_version: str = "v1"
+    # Líneas de Europa elegidas por precio (a prueba / en seguimiento): contador
+    # propio, no suman a v1. Ver ml/value_betting/price_lines.py.
+    price_model_version: str = "precio-v1"
+    price_trial_picks_count: int = 3
     # Fútbol colombiano: modelo, picks, evaluaciones y contadores propios
     # (apartado aparte en la app; no suma a los contadores de Europa).
     colombia_model_version: str = "col-v1"

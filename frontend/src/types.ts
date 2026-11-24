@@ -559,6 +559,34 @@ export interface FamilyCheck {
   verdict: 'SIN_MUESTRA' | 'SIN_CERTEZA' | 'A_FAVOR' | 'EN_CONTRA'
 }
 
+export interface PriceTrialLine {
+  match_id: number
+  home_team: string
+  away_team: string
+  league: string
+  kickoff_utc: string
+  market: string
+  selection: string
+  bookmaker: string
+  odds: number
+  probability: number
+  expected_value: number
+  min_odds: number
+  stake: number
+  is_win: boolean | null
+}
+
+export interface PriceTrialResponse {
+  goal: number
+  max_stake: number
+  status: 'A_PRUEBA' | 'DETENIDA' | 'COMPLETA'
+  measured: number
+  lines: PriceTrialLine[]
+  following_today: number
+  followed_settled: number
+  counter: { n: number; won: number; roi: number | null; n_clv: number; clv: number | null }
+}
+
 export interface RealOddsCheck {
   min_for_verdict: number
   min_for_validation: number

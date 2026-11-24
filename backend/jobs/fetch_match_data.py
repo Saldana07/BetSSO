@@ -32,6 +32,7 @@ from pathlib import Path
 from sqlalchemy import and_, exists, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.database import SessionLocal
 from app.models import League, MarketEvaluation, Match, Prediction
 from ml.features.count_stats import (
@@ -97,7 +98,10 @@ def candidate_matches(db: Session, now: datetime, tiers=ALL_TIERS) -> list[tuple
         by_tier[1] = db.execute(
             select(Match).where(pending, exists().where(
                 Prediction.match_id == Match.id, Prediction.settled_at.is_(None),
-                Prediction.is_pick_of_day.is_(True)))
+                or_(Prediction.is_pick_of_day.is_(True),
+                    # líneas por precio en seguimiento: sin su resultado la
+                    # medición se congela (pasó del 7/11 al 24/11)
+                    Prediction.model_version == get_settings().price_model_version)))
             .order_by(Match.kickoff_utc)
         ).scalars().all()
     if 2 in tiers:

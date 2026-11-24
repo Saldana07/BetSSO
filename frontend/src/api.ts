@@ -10,6 +10,7 @@ import type {
   DayPlan,
   LikelyResponse,
   ModelLines,
+  PriceTrialResponse,
   RealOddsCheck,
   MatchSummary,
   ModelVsMarket,
@@ -169,6 +170,10 @@ export function getNbaByOdds(day: string, kind: 'team' | 'player', min: number, 
 }
 
 /** Prueba con cuotas reales por familia de mercado y CLV de los picks. */
+export function getPriceTrial(day: string): Promise<PriceTrialResponse> {
+  return getJson<PriceTrialResponse>(withParams('/api/price-trial', { day, tz: LOCAL_TZ }))
+}
+
 export function getRealOddsCheck(scope: 'europa' | 'colombia'): Promise<RealOddsCheck> {
   return getJson<RealOddsCheck>(withParams('/api/real-odds', { scope }))
 }
