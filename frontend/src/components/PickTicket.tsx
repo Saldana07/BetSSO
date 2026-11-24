@@ -415,58 +415,44 @@ export function PickTicket({
   }
 
   // ── COMPACT ───────────────────────────────────────────────────────────
+  const accent = isNba ? 'text-sky' : 'text-lime'
   return (
     <article
       aria-label={`Pick: ${pick.home_team} vs ${pick.away_team}`}
-      className={`relative overflow-hidden rounded-2xl border bg-ink-850 transition-all hover:shadow-lg ${
+      className={`relative flex h-full flex-col overflow-hidden rounded-2xl border bg-ink-850 transition-colors ${
         positive
           ? isNba
-            ? 'border-sky/30 hover:border-sky/50'
-            : 'border-lime/30 hover:border-lime/50'
-          : 'border-ink-600 hover:border-ink-500'
+            ? 'border-sky/30 hover:border-sky/60'
+            : 'border-lime/30 hover:border-lime/60'
+          : 'border-ink-600 hover:border-ink-400'
       }`}
     >
-      <div
-        className={`pointer-events-none absolute inset-0 opacity-40 bg-gradient-to-br ${accentGradient}`}
-      />
-
-      {/* Cabecera */}
-      <div className="relative flex flex-wrap items-center justify-between gap-2 border-b border-ink-700/60 px-4 py-3 sm:px-5">
-        <div className="flex flex-wrap items-center gap-2 text-xs text-fg-2">
-          {rank !== undefined && (
-            <span
-              className={`rounded px-2 py-0.5 font-mono text-xs font-black text-ink-950 ${isNba ? 'bg-sky' : 'bg-lime'}`}
-            >
-              #{rank}
-            </span>
-          )}
-          <span className="font-medium">{pick.league}</span>
-          <span className="text-faint">·</span>
-          <span>{kickoffLabel(pick.kickoff_utc)}</span>
-        </div>
-        <Badge pick={pick} scope={scope} />
+      {/* Cabecera en una sola línea: la liga se recorta, la hora y la etiqueta no */}
+      <div className="flex items-center gap-2 border-b border-ink-700 px-4 py-2.5 text-xs text-muted">
+        {rank !== undefined && <span className={`font-mono font-bold ${accent}`}>{rank}</span>}
+        <span className="min-w-0 flex-1 truncate">{pick.league}</span>
+        <span className="shrink-0 font-mono text-fg-2">{kickoffLabel(pick.kickoff_utc)}</span>
+        <span className="shrink-0">
+          <Badge pick={pick} scope={scope} />
+        </span>
       </div>
 
-      <div className="relative flex flex-col gap-3 p-4 sm:px-5">
-        {/* Equipos + cuota */}
+      <div className="flex flex-1 flex-col gap-3.5 p-4">
+        {/* La apuesta y su cuota, lo primero que se lee */}
         <div className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <span className="truncate font-display text-lg font-extrabold leading-tight tracking-tight">
-              {pick.home_team}
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-sm text-fg-2">
+              {pick.home_team} <span className="text-faint">vs</span> {pick.away_team}
             </span>
-            <span className="text-xs font-medium text-faint">vs {pick.away_team}</span>
+            {pick.player && <span className="text-sm font-bold text-fg">{pick.player}</span>}
+            <h3 className="m-0 font-display text-xl leading-tight font-bold tracking-tight text-fg">
+              {formatSelection(pick.market, pick.selection, { home: pick.home_team, away: pick.away_team })}
+            </h3>
+            <span className="text-xs text-muted">{formatMarket(pick.market)}</span>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-0.5">
-            <span
-              className={`font-mono text-2xl font-black leading-none ${
-                positive ? (isNba ? 'text-sky' : 'text-lime') : 'text-fg'
-              }`}
-            >
-              {pick.bookmaker_odds.toFixed(2)}
-            </span>
-            {pick.bookmaker && (
-              <span className="text-[10px] text-muted">{pick.bookmaker}</span>
-            )}
+          <div className="flex shrink-0 flex-col items-end gap-1">
+            <span className="font-mono text-3xl leading-none font-bold text-fg">{pick.bookmaker_odds.toFixed(2)}</span>
+            {pick.bookmaker && <span className="text-xs text-muted">{pick.bookmaker}</span>}
           </div>
         </div>
 
@@ -476,70 +462,46 @@ export function PickTicket({
         )}
         {pick.reference_only && !pick.is_settled && <ReferenceNote bookmaker={pick.bookmaker} min={pick.min_odds} />}
 
-        {/* El pronóstico */}
-        <div className="flex flex-col gap-1 rounded-2xl border border-ink-700/60 bg-ink-800/60 px-4 py-3">
-          <span className="text-[10px] font-bold uppercase tracking-widest text-muted">
-            {formatMarket(pick.market)}
-          </span>
-          {pick.player && (
-            <span className="text-sm font-bold text-fg-2">{pick.player}</span>
-          )}
-          <span
-            className={`font-display text-lg font-bold leading-snug ${
-              positive ? (isNba ? 'text-sky' : 'text-lime') : 'text-fg'
-            }`}
-          >
-            {formatSelection(pick.market, pick.selection, {
-              home: pick.home_team,
-              away: pick.away_team,
-            })}
-          </span>
-        </div>
-
-        {/* EV · Modelo · Casa */}
-        <div className="grid grid-cols-3 gap-2">
+        {/* Probabilidad contra lo que exige la cuota */}
+        <div className="mt-auto flex flex-col gap-2">
           <div
-            className={`flex flex-col gap-0.5 rounded-xl border p-2.5 ${
-              positive
-                ? isNba
-                  ? 'border-sky/25 bg-sky/[0.05]'
-                  : 'border-lime/25 bg-lime/[0.05]'
-                : 'border-ink-700 bg-ink-800/50'
-            }`}
+            className="relative h-2 w-full rounded-full bg-ink-700"
+            role="meter"
+            aria-label={`${probLabel(pick)} ${pct(pick.model_probability)}; la cuota exige ${pct(pick.implied_probability)}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(pick.model_probability * 100)}
           >
-            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">Ventaja EV</span>
-            <span
-              className={`font-mono text-sm font-black ${
-                positive ? (isNba ? 'text-sky' : 'text-lime') : 'text-faint'
-              }`}
-            >
-              {positive ? '+' : ''}
-              {evPct.toFixed(1)}%
+            <div
+              className={`h-full rounded-full ${positive ? (isNba ? 'bg-sky' : 'bg-lime') : 'bg-fg-2/60'}`}
+              style={{ width: `${Math.min(pick.model_probability * 100, 100)}%` }}
+            />
+            <div aria-hidden="true" className="absolute -top-1 -bottom-1 w-0.5 rounded bg-fg" style={{ left: `${Math.min(pick.implied_probability * 100, 100)}%` }} />
+          </div>
+          <div className="flex flex-wrap justify-between gap-x-3 text-xs text-muted">
+            <span>
+              {probLabel(pick)} <span className="font-mono font-semibold text-fg">{pct(pick.model_probability)}</span>
             </span>
-          </div>
-          <div className="flex flex-col gap-0.5 rounded-xl border border-ink-700 bg-ink-800/50 p-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">{probLabel(pick)}</span>
-            <span className="font-mono text-sm font-bold text-fg">{pct(pick.model_probability)}</span>
-          </div>
-          <div className="flex flex-col gap-0.5 rounded-xl border border-ink-700 bg-ink-800/50 p-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">La casa</span>
-            <span className="font-mono text-sm font-medium text-fg-2">
-              {pct(pick.implied_probability)}
+            <span>
+              La cuota exige <span className="font-mono font-semibold text-fg-2">{pct(pick.implied_probability)}</span>
             </span>
           </div>
         </div>
 
-        {/* Mini barra de prob */}
-        <div className="relative h-1.5 w-full overflow-hidden rounded-full bg-ink-700">
-          <div
-            className={`absolute left-0 top-0 h-full rounded-full ${isNba ? 'bg-sky' : 'bg-lime'}`}
-            style={{ width: `${Math.min(pick.model_probability * 100, 100)}%` }}
-          />
-          <div
-            className="absolute bottom-0 top-0 z-10 w-px bg-white/70"
-            style={{ left: `${Math.min(pick.implied_probability * 100, 100)}%` }}
-          />
-        </div>
+        <dl className="m-0 grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-ink-700 bg-ink-700 text-center">
+          {[
+            { label: 'Ventaja', value: `${positive ? '+' : ''}${evPct.toFixed(1)}%`, tone: positive ? accent : 'text-fg-2' },
+            { label: 'Apostar', value: pick.kelly_fraction != null ? `${(pick.kelly_fraction * 100).toFixed(1)}%` : '—', tone: 'text-fg' },
+            lastMetric
+              ? { label: lastMetric.label === 'Cuota de cierre' ? 'Cierre' : lastMetric.label, value: lastMetric.value, tone: 'text-fg' }
+              : { label: 'Vale desde', value: '—', tone: 'text-fg-2' },
+          ].map((d) => (
+            <div key={d.label} className="flex flex-col gap-0.5 bg-ink-800 px-2 py-2.5">
+              <dt className="text-xs text-muted">{d.label}</dt>
+              <dd className={`m-0 font-mono text-base font-bold ${d.tone}`}>{d.value}</dd>
+            </div>
+          ))}
+        </dl>
 
         <Result pick={pick} />
 
@@ -547,7 +509,7 @@ export function PickTicket({
           <button
             type="button"
             onClick={onOpen}
-            className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-ink-600 bg-ink-800/40 text-sm font-semibold text-fg-2 transition-colors hover:border-ink-500 hover:text-fg"
+            className="flex min-h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl text-sm font-semibold text-fg-2 transition-colors hover:bg-ink-800 hover:text-fg"
           >
             Ver todos los mercados
             <Icon name="arrowRight" size={14} />

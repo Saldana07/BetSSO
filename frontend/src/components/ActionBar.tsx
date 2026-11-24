@@ -23,7 +23,7 @@ function cost(action: ActionName, est: ActionEstimates | null): string {
   if (action === 'completar') return n > 0 ? `hasta ${n} consultas` : 'hoy no sobra cuota'
   if (action === 'nba') return 'gratis'
   if (action === 'nba_cuotas') return `API de baloncesto · ${n} ${n === 1 ? 'consulta' : 'consultas'}`
-  const prefix = action === 'cuotas' ? 'próximas 12 h · ' : action === 'actualizar' ? '≈' : ''
+  const prefix = action === 'cuotas' ? '12 h · ' : action === 'actualizar' ? '≈' : ''
   return `${prefix}${n} ${n === 1 ? 'consulta' : 'consultas'}`
 }
 
@@ -72,8 +72,8 @@ export function ActionBar({ scope, actions }: { scope: Scope; actions: Actions }
   }
 
   return (
-    <section aria-label="Acciones" className="flex flex-col gap-3">
-      <div className={`grid grid-cols-2 gap-3 ${isNba ? 'lg:max-w-2xl' : 'xl:grid-cols-4'}`}>
+    <section aria-label="Acciones" className="flex flex-col gap-2 sm:gap-3">
+      <div className={`grid grid-cols-2 gap-2 sm:gap-3 ${isNba ? 'lg:max-w-2xl' : 'xl:grid-cols-4'}`}>
         {buttons.map(({ action, label, icon, help, primary }) => {
           const noBudget = action === 'completar' && estimates?.completar.requests === 0
           const isThis = running?.action === action
@@ -85,7 +85,7 @@ export function ActionBar({ scope, actions }: { scope: Scope; actions: Actions }
               onClick={() => run(action)}
               disabled={disabled}
               title={help}
-              className={`flex min-h-15 items-center gap-3 rounded-2xl px-4 py-3 text-left transition-colors disabled:cursor-not-allowed ${
+              className={`flex min-h-13 items-center gap-2.5 rounded-xl px-3 py-2 text-left sm:min-h-15 sm:gap-3 sm:rounded-2xl sm:px-4 sm:py-3 transition-colors disabled:cursor-not-allowed ${
                 isThis
                   ? 'border border-lime/60 bg-lime/10 text-fg'
                   : noBudget
@@ -95,10 +95,10 @@ export function ActionBar({ scope, actions }: { scope: Scope; actions: Actions }
                       : 'border border-ink-600 bg-ink-850 text-fg hover:border-ink-400 hover:bg-ink-800 disabled:opacity-50'
               }`}
             >
-              <Icon name={isThis ? 'refresh' : icon} size={20} className={isThis ? 'animate-spin text-lime' : ''} />
+              <Icon name={isThis ? 'refresh' : icon} size={18} className={`shrink-0 ${isThis ? 'animate-spin text-lime' : ''}`} />
               <span className="flex min-w-0 flex-col gap-0.5">
-                <span className="text-sm font-semibold">{label}</span>
-                <span className={`text-xs ${primary && !isThis && !noBudget ? 'text-[#1c3448]' : noBudget ? '' : 'text-muted'}`}>
+                <span className="text-[13px] leading-tight font-semibold sm:text-sm">{label}</span>
+                <span className={`truncate text-xs ${primary && !isThis && !noBudget ? 'text-[#1c3448]' : noBudget ? '' : 'text-muted'}`}>
                   {cost(action, estimates)}
                 </span>
               </span>
@@ -131,10 +131,13 @@ export function ActionBar({ scope, actions }: { scope: Scope; actions: Actions }
               </li>
             ))}
           </ul>
+          <div className="mt-2">
+            <AutoNote status={status} />
+          </div>
         </details>
       )}
 
-      {!running && <AutoNote status={status} />}
+      {!running && !latest && <AutoNote status={status} />}
 
       {exhausted && !running && (
         <p className="text-xs text-warn-fg">

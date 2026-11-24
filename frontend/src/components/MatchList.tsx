@@ -41,6 +41,9 @@ const VALIDATION: Record<Validation, { label: string; className: string }> = {
 type FilterOption = 'all' | 'value' | 'recommended' | 'settled'
 type ViewMode = 'cards' | 'table'
 
+/** Tarjetas a la vista antes de «Ver todos». */
+const FIRST_CARDS = 6
+
 /** Ventaja real: positiva y además pasa los filtros de pick. La "mejor opción"
  *  de un partido sin ventaja suficiente trae eligible=false y su motivo. */
 const hasEdge = (a: MatchAnalysisSummary | null | undefined) => Boolean(a && a.eligible !== false && a.expected_value > 0)
@@ -84,7 +87,7 @@ function ProbabilityMeter({ modelProb, impliedProb, nba, muted = false }: {
   const positive = diff > 0
   const fill = muted ? 'bg-fg-2/60' : `bg-gradient-to-r ${nba ? 'from-sky to-sky/60' : 'from-lime to-lime/55'}`
   const rows = [
-    { label: 'Modelo', value: modelProb, bar: fill, text: 'text-fg' },
+    { label: 'Estimada', value: modelProb, bar: fill, text: 'text-fg' },
     { label: 'Casa exige', value: impliedProb, bar: 'bg-ink-400', text: 'text-fg-2' },
   ]
   return (
@@ -119,7 +122,7 @@ function MiniMeter({ model, implied, nba, muted }: { model: number; implied: num
     <div
       className="relative h-1.5 w-full rounded-full bg-ink-900 ring-1 ring-ink-700"
       role="meter"
-      aria-label={`Modelo ${pct(model)}; la casa exige ${pct(implied)}`}
+      aria-label={`Estimada ${pct(model)}; la casa exige ${pct(implied)}`}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(model * 100)}
@@ -241,7 +244,8 @@ export function MatchList({
   onOpen: (m: MatchSummary) => void
 }) {
   const sz = SIZES[size]
-  const [filter, setFilter] = useState<FilterOption>('value')
+  const [filter, setFilter] = useState<FilterOption>('all')
+  const [expanded, setExpanded] = useState(false)
   const [viewMode, setViewMode] = useState<ViewMode>('cards')
   const [search, setSearch] = useState('')
 
@@ -272,8 +276,8 @@ export function MatchList({
       total: matches.length,
       value: valueMatches,
       recommended: recommendedMatches,
-      avgOdds: valueMatches > 0 ? (totalOdds / valueMatches).toFixed(2) : '1.85',
-      maxEv: (maxEv * 100).toFixed(1),
+      avgOdds: valueMatches > 0 ? (totalOdds / valueMatches).toFixed(2) : '—',
+      maxEv: maxEv > 0 ? `+${(maxEv * 100).toFixed(1)}%` : '—',
     }
   }, [matches])
 
@@ -303,6 +307,8 @@ export function MatchList({
       return true
     })
 
+    // "Todos" va por hora: los picks ya están arriba, aquí no se repiten de primeros.
+    if (filter === 'all') return [...list].sort((a, b) => new Date(a.kickoff_utc).getTime() - new Date(b.kickoff_utc).getTime())
     return [...list].sort((a, b) => {
       const favA = getFavorable(a)
       const favB = getFavorable(b)
@@ -320,6 +326,7 @@ export function MatchList({
 
   // Si no hay partidos con valor pero sí partidos en total, cae al filtro general
   const activeCount = filteredMatches.length
+  const shown = expanded ? filteredMatches : filteredMatches.slice(0, FIRST_CARDS)
 
   return (
     <section aria-label={`Partidos de ${when}`} className="flex flex-col gap-5">
@@ -329,7 +336,7 @@ export function MatchList({
           { label: 'Analizados', value: String(stats.total), tone: 'text-fg' },
           { label: 'Con ventaja (+EV)', value: String(stats.value), tone: 'text-lime' },
           { label: 'Cuota promedio', value: stats.avgOdds, tone: 'text-fg' },
-          { label: 'Mayor ventaja', value: `+${stats.maxEv}%`, tone: 'text-lime neon-text' },
+          { label: 'Mayor ventaja', value: stats.maxEv, tone: 'text-lime neon-text' },
         ].map((k) => (
           <div key={k.label} className={`cyber-card flex flex-col gap-1 ${sz.kpi}`}>
             <span className="text-xs font-semibold tracking-wider text-muted uppercase">{k.label}</span>
@@ -340,7 +347,7 @@ export function MatchList({
 
       {/* Filtros, búsqueda y vista */}
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div role="group" aria-label="Filtrar partidos" className="flex flex-wrap gap-2 rounded-2xl border border-ink-600 bg-ink-900 p-1.5">
+        <div role="group" aria-label="Filtrar partidos" className="scroll-row flex max-w-full gap-1 rounded-2xl border border-ink-600 bg-ink-900 p-1.5 *:flex-none">
           <FilterButton active={filter === 'value'} onClick={() => setFilter('value')} icon="bolt" label="Con ventaja" count={stats.value} accent />
           <FilterButton active={filter === 'recommended'} onClick={() => setFilter('recommended')} icon="star" label="Recomendados" count={stats.recommended} accent />
           <FilterButton active={filter === 'all'} onClick={() => setFilter('all')} label="Todos" count={stats.total} />
@@ -414,7 +421,7 @@ export function MatchList({
       {/* Tarjetas */}
       {activeCount > 0 && viewMode === 'cards' && (
         <div className={`grid gap-4 ${sz.grid}`}>
-          {filteredMatches.map((m) => {
+          {shown.map((m) => {
             const ana = getFavorable(m)
             const isRec = Boolean(ana?.is_recommended || m.has_pick)
             const teams = { home: m.home_team, away: m.away_team }
@@ -451,7 +458,7 @@ export function MatchList({
               <article
                 key={m.match_id}
                 aria-label={`${m.home_team} contra ${m.away_team}`}
-                className={`flex flex-col transition-shadow duration-200 hover:shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)] ${sz.card} ${
+                className={`deferred-card flex flex-col transition-shadow duration-200 hover:shadow-[0_12px_40px_-12px_rgba(0,0,0,0.8)] ${sz.card} ${
                   isRec ? 'cyber-card-pick' : hasAdvantage ? 'cyber-card-value' : 'cyber-card'
                 }`}
               >
@@ -536,7 +543,7 @@ export function MatchList({
                             </span>
                             {odds > 1 && (
                               <span className="font-mono text-xs text-muted">
-                                Modelo <span className="font-semibold text-fg">{pct(modelProb)}</span> · Casa{' '}
+                                Estimada <span className="font-semibold text-fg">{pct(modelProb)}</span> · Casa{' '}
                                 <span className="font-semibold text-fg-2">{pct(impliedProb)}</span>
                               </span>
                             )}
@@ -647,6 +654,15 @@ export function MatchList({
       )}
 
       {/* Tabla condensada */}
+      {activeCount > shown.length && viewMode === 'cards' && (
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          className="min-h-12 cursor-pointer rounded-2xl border border-ink-500 text-sm font-semibold text-fg transition-colors hover:border-lime hover:text-lime"
+        >
+          Ver los {activeCount} partidos
+        </button>
+      )}
       {activeCount > 0 && viewMode === 'table' && (
         <div className="cyber-card overflow-x-auto rounded-3xl">
           <table className="w-full text-left text-sm">
@@ -656,7 +672,7 @@ export function MatchList({
                 <th className="px-3 py-3.5">Pronóstico</th>
                 <th className="px-3 py-3.5 text-right">Cuota</th>
                 <th className="px-3 py-3.5 text-right">Ventaja</th>
-                <th className="px-3 py-3.5 text-center">Modelo</th>
+                <th className="px-3 py-3.5 text-center">Estimada</th>
                 <th className="py-3.5 pr-5 text-right"><span className="sr-only">Acción</span></th>
               </tr>
             </thead>

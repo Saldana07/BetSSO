@@ -90,6 +90,50 @@ body {
   text-shadow: 0 0 14px rgb(185 245 60 / 0.45);
 }
 
+/* Títulos parejos y párrafos sin palabra huérfana (modern-web-guidance). */
+h1, h2, h3, h4 { text-wrap: balance; }
+p { text-wrap: pretty; }
+
+/* Fila que no cabe: se desplaza de lado en vez de salirse de la página. */
+.scroll-row {
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  scrollbar-width: none;
+}
+.scroll-row::-webkit-scrollbar { display: none; }
+
+/* Tarjetas de partidos por debajo de la primera pantalla: se pintan al acercarse. */
+.deferred-card:nth-child(n + 4) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 340px;
+}
+
+/* Detalle del partido: ventana nativa; en celular, a pantalla completa. */
+.match-dialog {
+  margin: auto;
+  max-height: min(90dvh, 60rem);
+  border-radius: 1.5rem;
+  overflow-y: auto;
+}
+.match-dialog:modal { overscroll-behavior: contain; }
+.match-dialog::backdrop {
+  background: rgb(0 0 0 / 0.72);
+  backdrop-filter: blur(4px);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+@media (width < 40rem) {
+  .match-dialog {
+    width: 100%;
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
 :focus-visible {
   outline: 2px solid var(--color-lime);
   outline-offset: 2px;

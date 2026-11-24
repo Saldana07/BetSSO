@@ -56,7 +56,7 @@ type Selected = { match: MatchRef; pick?: PickOfTheDay }
 const SCOPES: Scope[] = ['europa', 'colombia', 'nba', 'nba_players']
 
 const EYEBROW: Record<Scope, string> = {
-  europa: 'Europa · mercados validados',
+  europa: 'Fútbol europeo',
   colombia: 'Fútbol colombiano · contador propio',
   nba: 'NBA · experimental · contador propio',
   nba_players: 'NBA · jugadores · a prueba, contador propio',
@@ -238,6 +238,15 @@ function App() {
   )
   const otherCandidates = candidates.filter((c) => !topPickKeys.has(`${c.match_id}-${c.market}-${c.selection}`))
   const perf = performances[scope]
+  // Europa: lo que tiene ventaja de precio, aparte de lo que solo es muy probable.
+  const allPicks = picksState.status === 'ready' ? picksState.picks : []
+  const probable = allPicks.filter((p) => p.probable)
+  const pickGroups: { title: string | null; note: string; tone: string; picks: PickOfTheDay[] }[] = probable.length
+    ? [
+        { title: 'Con ventaja', note: 'la cuota paga más de lo justo', tone: 'text-lime', picks: allPicks.filter((p) => !p.probable) },
+        { title: 'Muy probables', note: 'modelo y casa de acuerdo; aciertan seguido, no siempre hay ventaja', tone: 'text-sky', picks: probable },
+      ].filter((g) => g.picks.length > 0)
+    : [{ title: null, note: '', tone: '', picks: allPicks }]
 
   const nbaStart = nbaStatus?.regular_season_start_utc
   const seasonMeta = nbaStart && !nbaStatus?.regular_season_started
@@ -296,12 +305,12 @@ function App() {
             </ComboView>
           </main>
         ) : (
-        <main className="mx-auto flex max-w-[1240px] flex-col gap-7 px-4 py-6 sm:px-8 lg:px-11 lg:py-9">
-          <header className="flex flex-wrap items-end justify-between gap-5">
+        <main className="mx-auto flex max-w-[1240px] flex-col gap-5 px-4 py-4 sm:gap-7 sm:px-8 sm:py-6 lg:px-11 lg:py-9">
+          <header className="flex flex-wrap items-end justify-between gap-4 sm:gap-5">
             <div className="flex flex-col gap-1.5">
               <span className={`text-xs font-semibold tracking-[0.14em] uppercase ${isNba(scope) ? 'text-sky' : 'text-lime'}`}>{EYEBROW[scope]}</span>
               <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <h1 className="m-0 font-display text-5xl leading-none font-extrabold tracking-tight sm:text-[56px]">{dayTitle(dayOffset)}</h1>
+                <h1 className="m-0 font-display text-4xl leading-none font-extrabold tracking-tight sm:text-[56px]">{dayTitle(dayOffset)}</h1>
                 <span className="text-[17px] text-muted">{dayDate(dayOffset)}</span>
               </div>
             </div>
@@ -314,12 +323,14 @@ function App() {
               demás (contador, pruebas del modelo, datos) plegado al final. */}
           <section aria-label={`${PICKS_HEADING[scope]} de ${when}`} className="flex min-w-0 flex-col gap-5">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <h2 className="m-0 text-xs font-semibold tracking-[0.12em] text-faint uppercase">
+                <h2 className="m-0 text-xl font-bold tracking-tight text-fg">
                   {PICKS_HEADING[scope]} de {when}
                 </h2>
-                <div className="flex flex-wrap items-center gap-3">
+                <div className="flex max-w-full min-w-0 flex-wrap items-center gap-3">
                   {scope === 'europa' && <ConfidenceFilter value={minConfidence} onChange={setMinConfidence} />}
-                  <CardSizeToggle value={cardSize} onChange={changeCardSize} />
+                  <div className="hidden sm:block">
+                    <CardSizeToggle value={cardSize} onChange={changeCardSize} />
+                  </div>
                 </div>
               </div>
 
@@ -385,24 +396,28 @@ function App() {
                 )
               )}
 
-              {picksState.status === 'ready' && (
-                <div className={`grid ${cardSize === 'compacto' ? 'gap-4 md:grid-cols-2 xl:grid-cols-3' : 'gap-5 xl:grid-cols-2'}`}>
-                  {picksState.picks.map((pick, i) => (
-                    <div
-                      key={`${pick.match_id}-${pick.market}-${pick.selection}`}
-                      className={cardSize === 'normal' && i === 0 ? 'xl:col-span-2' : ''}
-                    >
-                      <PickTicket
-                        pick={pick}
-                        scope={scope}
-                        rank={i + 1}
-                        variant={cardSize === 'normal' && i === 0 ? 'hero' : 'compact'}
-                        onOpen={() => openPick(pick)}
-                      />
+              {picksState.status === 'ready' &&
+                pickGroups.map((g) => (
+                  <div key={g.title ?? 'todos'} className="flex flex-col gap-3">
+                    {g.title && (
+                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                        <h3 className={`m-0 text-base font-bold ${g.tone}`}>{g.title}</h3>
+                        <span className="text-sm text-muted">{g.note}</span>
+                      </div>
+                    )}
+                    <div className={`grid ${cardSize === 'compacto' ? 'gap-4 md:grid-cols-2 2xl:grid-cols-3' : 'gap-5 xl:grid-cols-2'}`}>
+                      {g.picks.map((pick) => {
+                        const i = picksState.picks.indexOf(pick)
+                        const hero = cardSize === 'normal' && i === 0
+                        return (
+                          <div key={`${pick.match_id}-${pick.market}-${pick.selection}`} className={hero ? 'xl:col-span-2' : ''}>
+                            <PickTicket pick={pick} scope={scope} rank={i + 1} variant={hero ? 'hero' : 'compact'} onOpen={() => openPick(pick)} />
+                          </div>
+                        )
+                      })}
                     </div>
-                  ))}
-                </div>
-              )}
+                  </div>
+                ))}
           </section>
 
           {isNba(scope) && (
