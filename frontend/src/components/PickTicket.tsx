@@ -11,7 +11,17 @@ function statName(market: string): string {
   return formatMarket(market).replace(/^Más\/menos de [\d.]+ /, '')
 }
 
+/** De dónde sale la probabilidad del pick. */
+const probLabel = (p: PickOfTheDay) => (p.trial ? 'Otras casas' : p.probable ? 'Modelo + casa' : 'Modelo')
+
 function Badge({ pick, scope }: { pick: PickOfTheDay; scope: Scope }) {
+  if (pick.probable) {
+    return (
+      <span className="rounded-full border border-sky/50 px-2.5 py-1 text-[11px] font-semibold tracking-[0.08em] text-sky uppercase">
+        Muy probable
+      </span>
+    )
+  }
   if (scope !== 'europa' || pick.trial) {
     return (
       <span className="rounded-full border border-warn-line px-2.5 py-1 text-[11px] font-semibold tracking-[0.08em] text-warn uppercase">
@@ -338,7 +348,7 @@ export function PickTicket({
               model={pick.model_probability}
               implied={pick.implied_probability}
               isNba={isNba}
-              label={pick.trial ? 'Otras casas' : undefined}
+              label={probLabel(pick)}
             />
           </div>
 
@@ -359,7 +369,7 @@ export function PickTicket({
           })()}
 
           {/* Nota backtest */}
-          {scope === 'europa' && !pick.trial && (
+          {scope === 'europa' && !pick.trial && !pick.probable && (
             <p className="m-0 text-xs leading-relaxed text-faint">
               {pick.historical_skill === null
                 ? 'Mercado sin backtest: el modelo no tiene habilidad demostrada aquí.'
@@ -508,7 +518,7 @@ export function PickTicket({
             </span>
           </div>
           <div className="flex flex-col gap-0.5 rounded-xl border border-ink-700 bg-ink-800/50 p-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">{pick.trial ? 'Otras casas' : 'Modelo'}</span>
+            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">{probLabel(pick)}</span>
             <span className="font-mono text-sm font-bold text-fg">{pct(pick.model_probability)}</span>
           </div>
           <div className="flex flex-col gap-0.5 rounded-xl border border-ink-700 bg-ink-800/50 p-2.5">

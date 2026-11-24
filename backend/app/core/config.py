@@ -27,6 +27,9 @@ class Settings(BaseSettings):
     # propio, no suman a v1. Ver ml/value_betting/price_lines.py.
     price_model_version: str = "precio-v1"
     price_trial_picks_count: int = 3
+    # Picks mixtos (modelo + casa, muy probables): ver ml/value_betting/mixed_lines.py.
+    mixed_model_version: str = "mixto-v1"
+    mixed_picks_count: int = 4
     # Fútbol colombiano: modelo, picks, evaluaciones y contadores propios
     # (apartado aparte en la app; no suma a los contadores de Europa).
     colombia_model_version: str = "col-v1"

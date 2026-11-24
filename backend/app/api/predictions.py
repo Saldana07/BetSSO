@@ -79,7 +79,9 @@ def _shown(scope: str, settings: Settings):
     own = Prediction.model_version == _version(scope, settings)
     if scope != "europa":
         return own
-    return or_(own, and_(Prediction.model_version == settings.price_model_version, Prediction.is_pick_of_day.is_(True)))
+    return or_(own, and_(
+        Prediction.model_version.in_([settings.price_model_version, settings.mixed_model_version]),
+        Prediction.is_pick_of_day.is_(True)))
 
 
 _DAY_QUERY = Query(default=None, description="Día a consultar (YYYY-MM-DD) en la zona `tz`. Por defecto hoy.")
@@ -118,7 +120,7 @@ def _to_response(pred: Prediction, cls=PickOfTheDayResponse):
         backtest_n_bets=pred.backtest_n_bets,
         min_odds=(
             round((1 + get_settings().min_pick_ev) / float(pred.model_probability), 2)
-            if float(pred.model_probability) > 0 else None
+            if float(pred.model_probability) > 0 and pred.model_version != get_settings().mixed_model_version else None
         ),
         is_settled=pred.settled_at is not None,
         is_win=pred.is_win,
@@ -145,6 +147,7 @@ def _to_response(pred: Prediction, cls=PickOfTheDayResponse):
         ),
         is_pick_of_day=pred.is_pick_of_day,
         trial=pred.model_version == get_settings().price_model_version,
+        probable=pred.model_version == get_settings().mixed_model_version,
     )
 
 
@@ -196,18 +199,22 @@ def get_top_picks(
     # mejor candidato vigente que ya quedó guardado al generar el día.
     eligible = [
         p for p in stored
-        if p.kelly_fraction is not None
+        if p.model_version == settings.mixed_model_version   # muy probables: no exigen ventaja
+        or p.kelly_fraction is not None
         and settings.odds_min <= float(p.bookmaker_odds) <= settings.odds_max
         and settings.min_pick_ev <= float(p.expected_value) <= settings.max_plausible_ev
     ]
-    by_match: dict[int, Prediction] = {}
+    by_match: dict[tuple[int, str], Prediction] = {}
     for p in eligible:
-        current = by_match.get(p.match_id)
+        key = (p.match_id, p.model_version)
+        current = by_match.get(key)
         if current is None or float(p.expected_value) > float(current.expected_value):
-            by_match[p.match_id] = p
+            by_match[key] = p
         elif float(p.expected_value) == float(current.expected_value) and p.is_pick_of_day:
-            by_match[p.match_id] = p
-    picks = sorted(by_match.values(), key=lambda p: float(p.expected_value), reverse=True)
+            by_match[key] = p
+    # Con ventaja primero; los muy probables después.
+    picks = sorted(by_match.values(),
+                   key=lambda p: (p.model_version == settings.mixed_model_version, -float(p.expected_value)))
     responses = [_to_response(p) for p in picks]
 
     if min_confidence is not None:

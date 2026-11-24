@@ -58,6 +58,18 @@ export function PriceTrial({ day, when, refreshKey }: { day: string; when: strin
           </>
         )}
       </p>
+      {data.mixed.map((m) => (
+        <p key={m.label} className="m-0 text-sm text-muted">
+          Muy probables (modelo + casa), cuota {m.label}: <span className="font-mono text-fg-2">{m.n}</span> jugadas
+          {m.n > 0 && (
+            <>
+              {' '}
+              · ganadas <span className="font-mono text-fg-2">{m.won}</span> ({((m.won / m.n) * 100).toFixed(0)} %) · resultado{' '}
+              <span className={`font-mono ${tone(m.roi)}`}>{m.roi == null ? '—' : signedPct(m.roi)}</span>
+            </>
+          )}
+        </p>
+      ))}
       <p className="m-0 text-xs text-muted">
         Las tarjetas a prueba salen arriba, entre los picks del día, con su etiqueta. Aquí va su contador, aparte del de los picks. Si desde 50
         va claramente perdiendo, se detiene sola.

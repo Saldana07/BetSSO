@@ -42,7 +42,15 @@ class TrialCounter(BaseModel):
     clv: float | None
 
 
+class MixedCounter(BaseModel):
+    label: str
+    n: int
+    won: int
+    roi: float | None
+
+
 class TrialResponse(BaseModel):
+    mixed: list[MixedCounter]    # picks muy probables (modelo + casa), por rango de cuota
     goal: int
     max_stake: float
     status: str                  # A_PRUEBA | DETENIDA (va mal) | COMPLETA
@@ -77,7 +85,16 @@ def price_trial(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, db: S
     trial = [checks[f] for f in TRIAL_FAMILIES if f in checks]
     status = ("COMPLETA" if any(t.n >= MIN_FOR_VALIDATION for t in trial)
               else "DETENIDA" if any(t.verdict == "EN_CONTRA" for t in trial) else "A_PRUEBA")
+    played = list(db.execute(select(Prediction).where(
+        Prediction.model_version == settings.mixed_model_version, Prediction.is_pick_of_day.is_(True),
+        Prediction.is_win.isnot(None))).scalars())
+    mixed = []
+    for label, ps in (("1.25–1.50", [p for p in played if float(p.bookmaker_odds) < settings.odds_min]),
+                      ("1.50–2.00", [p for p in played if float(p.bookmaker_odds) >= settings.odds_min])):
+        k = summarize(label, ps, {})
+        mixed.append(MixedCounter(label=label, n=k.n, won=k.won, roi=k.roi))
     return TrialResponse(
+        mixed=mixed,
         goal=MIN_FOR_VALIDATION, max_stake=TRIAL_MAX_STAKE, status=status, measured=sum(t.n for t in trial),
         lines=lines, following_today=sum(1 for p in today if not p.is_pick_of_day),
         followed_settled=sum(k.n for f, k in checks.items() if f not in TRIAL_FAMILIES),

@@ -40,6 +40,8 @@ class PickOfTheDayResponse(BaseModel):
     closing_odds: float | None = None
     # Elegido por precio y a prueba (tarjetas): apuesta chica y contador aparte.
     trial: bool = False
+    # Mixto: modelo y casa lo ven muy probable, aunque no pague de más. Contador aparte.
+    probable: bool = False
     # Líneas de jugadores de la NBA: a quién se refiere el pick.
     player: str | None = None
     # Cuota de una casa de REFERENCIA (Bet365): sirve para ver el valor, pero
