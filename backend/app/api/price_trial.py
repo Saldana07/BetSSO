@@ -89,10 +89,11 @@ def price_trial(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, db: S
         Prediction.model_version == settings.mixed_model_version, Prediction.is_pick_of_day.is_(True),
         Prediction.is_win.isnot(None))).scalars())
     mixed = []
-    for label, ps in (("1.25–1.50", [p for p in played if float(p.bookmaker_odds) < settings.odds_min]),
-                      ("1.50–2.00", [p for p in played if float(p.bookmaker_odds) >= settings.odds_min])):
-        k = summarize(label, ps, {})
-        mixed.append(MixedCounter(label=label, n=k.n, won=k.won, roi=k.roi))
+    for label, ps in ((f"{settings.odds_min:.2f}–{settings.odds_max:.2f}", [p for p in played if float(p.bookmaker_odds) >= settings.odds_min]),
+                      ("menor a 1.50 (24/11, por error)", [p for p in played if float(p.bookmaker_odds) < settings.odds_min])):
+        if ps or not mixed:
+            k = summarize(label, ps, {})
+            mixed.append(MixedCounter(label=label, n=k.n, won=k.won, roi=k.roi))
     return TrialResponse(
         mixed=mixed,
         goal=MIN_FOR_VALIDATION, max_stake=TRIAL_MAX_STAKE, status=status, measured=sum(t.n for t in trial),

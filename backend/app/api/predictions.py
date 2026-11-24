@@ -81,6 +81,7 @@ def _shown(scope: str, settings: Settings):
         return own
     return or_(own, and_(
         Prediction.model_version.in_([settings.price_model_version, settings.mixed_model_version]),
+        Prediction.bookmaker_odds >= settings.odds_min,   # el 24/11 salieron cuatro por debajo, por error
         Prediction.is_pick_of_day.is_(True)))
 
 
@@ -199,7 +200,7 @@ def get_top_picks(
     # mejor candidato vigente que ya quedó guardado al generar el día.
     eligible = [
         p for p in stored
-        if p.model_version == settings.mixed_model_version   # muy probables: no exigen ventaja
+        if p.model_version == settings.mixed_model_version and float(p.bookmaker_odds) >= settings.odds_min   # no exigen ventaja
         or p.kelly_fraction is not None
         and settings.odds_min <= float(p.bookmaker_odds) <= settings.odds_max
         and settings.min_pick_ev <= float(p.expected_value) <= settings.max_plausible_ev

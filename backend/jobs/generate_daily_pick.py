@@ -361,9 +361,6 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
         kept_mixed = [p for p in issued if p.model_version == settings.mixed_model_version]
         busy = {p.match_id for p in [*issued, *candidates, *by_price] if p.is_pick_of_day}
         pool = sorted((p for p in mixed if p.match_id not in busy), key=lambda p: -float(p.model_probability))
-        # Primero hasta dos de cuota 1.50-2.00 (si no, las de 1.25 las taparían siempre).
-        strong = [p for p in pool if float(p.bookmaker_odds) >= settings.odds_min][:2]
-        pool = strong + [p for p in pool if p not in strong]
         chosen = pool[:max(0, settings.mixed_picks_count - len(kept_mixed))]
         for p in chosen:
             p.is_pick_of_day = True
