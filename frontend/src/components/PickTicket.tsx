@@ -70,18 +70,6 @@ function Result({ pick }: { pick: PickOfTheDay }) {
   return null
 }
 
-/** Tarjetas por precio: qué significa «a prueba» y cuánto apostar. */
-function TrialNote({ stake, min }: { stake: number | null; min?: number | null }) {
-  return (
-    <p className="m-0 rounded-xl border border-warn-line bg-warn-bg px-3 py-2 text-xs leading-relaxed text-warn-fg">
-      A prueba: paga más de lo justo según las demás casas, pero aún no está demostrado que gane.
-      {stake != null && <> Apuesta {(stake * 100).toFixed(1)} % de la banca</>}
-      {min != null && <>, solo si paga {min.toFixed(2)} o más</>}
-      {stake != null && '.'} Amarilla vale 1 y roja vale 2: mira que Betano las cuente igual. Contador aparte.
-    </p>
-  )
-}
-
 /** Barra de probabilidad: Modelo vs. lo que exige la cuota de la casa */
 function ProbGauge({ model, implied, isNba, label = 'Modelo' }: { model: number; implied: number; isNba: boolean; label?: string }) {
   const modelPct = Math.min(Math.max(model * 100, 2), 98)
@@ -379,8 +367,6 @@ export function PickTicket({
             </p>
           )}
 
-          {pick.trial && <TrialNote stake={pick.kelly_fraction} />}
-
           <Result pick={pick} />
 
           {/* Disclaimer experimental */}
@@ -544,8 +530,6 @@ export function PickTicket({
             style={{ left: `${Math.min(pick.implied_probability * 100, 100)}%` }}
           />
         </div>
-
-        {pick.trial && <TrialNote stake={pick.kelly_fraction} min={pick.min_odds} />}
 
         <Result pick={pick} />
 
