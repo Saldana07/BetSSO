@@ -405,7 +405,6 @@ function App() {
               )}
           </section>
 
-          {scope === 'europa' && <PriceTrial day={day} when={when} refreshKey={refreshKey} />}
           {isNba(scope) && (
             <OddsRangePanel day={day} kind={scope === 'nba_players' ? 'player' : 'team'} when={when} refreshKey={refreshKey} />
           )}
@@ -436,6 +435,7 @@ function App() {
                 {modelVsMarket && <ModelVsMarket data={modelVsMarket} />}
               </div>
               <ModelLinesCard scope={scope} refreshKey={refreshKey} />
+              {scope === 'europa' && <PriceTrial day={day} when={when} refreshKey={refreshKey} />}
               {(scope === 'europa' || scope === 'colombia') && <RealOddsCard scope={scope} refreshKey={refreshKey} />}
               {scope === 'nba' && <NbaValidationCard v={nbaStatus?.validation ?? null} />}
               {scope === 'nba_players' && <NbaPropsValidationCard v={nbaStatus?.props_validation ?? null} />}

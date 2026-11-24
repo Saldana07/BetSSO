@@ -38,6 +38,8 @@ class PickOfTheDayResponse(BaseModel):
     final_score: str | None = None      # "2-1"
     actual_stat: int | None = None      # total real de córners/tiros/tarjetas/faltas del mercado
     closing_odds: float | None = None
+    # Elegido por precio y a prueba (tarjetas): apuesta chica y contador aparte.
+    trial: bool = False
     # Líneas de jugadores de la NBA: a quién se refiere el pick.
     player: str | None = None
     # Cuota de una casa de REFERENCIA (Bet365): sirve para ver el valor, pero

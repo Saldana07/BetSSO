@@ -1,51 +1,9 @@
 import { useEffect, useState } from 'react'
 import { getPriceTrial } from '../api'
-import type { PriceTrialLine, PriceTrialResponse } from '../types'
-import { Icon } from './Icon'
-import { formatMarket, formatSelection } from './MarketLabel'
+import type { PriceTrialResponse } from '../types'
 
 const signedPct = (v: number) => `${v > 0 ? '+' : ''}${(v * 100).toFixed(1)}%`
 const tone = (v: number | null) => (v == null ? 'text-faint' : v > 0 ? 'text-win' : 'text-loss')
-
-function time(iso: string): string {
-  return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
-}
-
-function Line({ l }: { l: PriceTrialLine }) {
-  return (
-    <li className="cyber-card flex min-w-0 items-center justify-between gap-3 rounded-xl border border-warn/40 px-4 py-3">
-      <div className="flex min-w-0 flex-col gap-0.5">
-        <span className="truncate text-xs text-muted">
-          <span className="font-mono">{time(l.kickoff_utc)}</span> · {l.league}
-        </span>
-        <span className="text-sm font-semibold text-fg-2">
-          {l.home_team} <span className="text-faint">vs</span> {l.away_team}
-        </span>
-        <span className="text-base font-bold text-fg">
-          {formatSelection(l.market, l.selection, { home: l.home_team, away: l.away_team })}
-        </span>
-        <span className="text-xs text-muted">
-          {formatMarket(l.market)} · apuesta <span className="font-mono font-semibold text-fg-2">{(l.stake * 100).toFixed(1)} %</span> de la
-          banca · solo si paga <span className="font-mono font-semibold text-fg-2">{l.min_odds.toFixed(2)}</span> o más
-        </span>
-      </div>
-      <div className="flex shrink-0 flex-col items-end gap-0.5 text-right">
-        <span className="font-mono text-lg font-bold text-fg">{l.odds.toFixed(2)}</span>
-        <span className="text-xs text-muted">{l.bookmaker}</span>
-        {l.is_win != null ? (
-          <span className={`flex items-center gap-1 text-xs font-bold ${l.is_win ? 'text-win' : 'text-loss'}`}>
-            <Icon name={l.is_win ? 'check' : 'x'} size={12} strokeWidth={2.4} />
-            {l.is_win ? 'Se dio' : 'No se dio'}
-          </span>
-        ) : new Date(l.kickoff_utc).getTime() <= Date.now() ? (
-          <span className="text-xs text-faint">ya empezó</span>
-        ) : (
-          <span className="font-mono text-xs font-semibold text-warn">Precio {signedPct(l.expected_value)}</span>
-        )}
-      </div>
-    </li>
-  )
-}
 
 const STATUS: Record<PriceTrialResponse['status'], string> = {
   A_PRUEBA: 'a prueba',
@@ -53,8 +11,7 @@ const STATUS: Record<PriceTrialResponse['status'], string> = {
   COMPLETA: 'prueba completa',
 }
 
-/** Europa: tarjetas donde Betano/Bwin pagan más de lo justo según las demás
- *  casas. A prueba: apuesta chica y contador aparte del de los picks. */
+/** Contador de las tarjetas a prueba (los picks salen con los demás). */
 export function PriceTrial({ day, when, refreshKey }: { day: string; when: string; refreshKey: number }) {
   const [data, setData] = useState<PriceTrialResponse | null>(null)
 
@@ -84,18 +41,6 @@ export function PriceTrial({ day, when, refreshKey }: { day: string; when: strin
         <div className="h-full bg-warn" style={{ width: `${Math.min(100, (data.measured / data.goal) * 100)}%` }} />
       </div>
 
-      {data.lines.length > 0 ? (
-        <ul className="m-0 grid list-none gap-2 p-0 md:grid-cols-2">
-          {data.lines.map((l) => (
-            <Line key={`${l.match_id}-${l.market}-${l.selection}`} l={l} />
-          ))}
-        </ul>
-      ) : (
-        <p className="m-0 text-sm text-fg-2">
-          Ninguna línea de tarjetas paga más de lo justo para {when}. Es lo normal: salen unas pocas por semana.
-        </p>
-      )}
-
       <p className="m-0 text-sm text-muted">
         {c.n > 0 ? (
           <>
@@ -114,9 +59,8 @@ export function PriceTrial({ day, when, refreshKey }: { day: string; when: strin
         )}
       </p>
       <p className="m-0 text-xs text-muted">
-        No está demostrado que gane: apuesta como mucho el {(data.max_stake * 100).toFixed(1)} % de la banca en cada una. No suman al contador
-        de picks. Antes de apostar, mira en Betano cómo cuenta las tarjetas: aquí una amarilla vale 1 y una roja vale 2; si Betano las cuenta
-        distinto, el resultado puede no coincidir.
+        Las tarjetas a prueba salen arriba, entre los picks del día, con su etiqueta. Aquí va su contador, aparte del de los picks. Si desde 50
+        va claramente perdiendo, se detiene sola.
       </p>
     </section>
   )

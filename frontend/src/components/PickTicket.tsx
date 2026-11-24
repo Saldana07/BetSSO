@@ -12,10 +12,10 @@ function statName(market: string): string {
 }
 
 function Badge({ pick, scope }: { pick: PickOfTheDay; scope: Scope }) {
-  if (scope !== 'europa') {
+  if (scope !== 'europa' || pick.trial) {
     return (
       <span className="rounded-full border border-warn-line px-2.5 py-1 text-[11px] font-semibold tracking-[0.08em] text-warn uppercase">
-        Experimental
+        {pick.trial ? 'A prueba' : 'Experimental'}
       </span>
     )
   }
@@ -70,8 +70,20 @@ function Result({ pick }: { pick: PickOfTheDay }) {
   return null
 }
 
+/** Tarjetas por precio: qué significa «a prueba» y cuánto apostar. */
+function TrialNote({ stake, min }: { stake: number | null; min?: number | null }) {
+  return (
+    <p className="m-0 rounded-xl border border-warn-line bg-warn-bg px-3 py-2 text-xs leading-relaxed text-warn-fg">
+      A prueba: paga más de lo justo según las demás casas, pero aún no está demostrado que gane.
+      {stake != null && <> Apuesta {(stake * 100).toFixed(1)} % de la banca</>}
+      {min != null && <>, solo si paga {min.toFixed(2)} o más</>}
+      {stake != null && '.'} Amarilla vale 1 y roja vale 2: mira que Betano las cuente igual. Contador aparte.
+    </p>
+  )
+}
+
 /** Barra de probabilidad: Modelo vs. lo que exige la cuota de la casa */
-function ProbGauge({ model, implied, isNba }: { model: number; implied: number; isNba: boolean }) {
+function ProbGauge({ model, implied, isNba, label = 'Modelo' }: { model: number; implied: number; isNba: boolean; label?: string }) {
   const modelPct = Math.min(Math.max(model * 100, 2), 98)
   const impliedPct = Math.min(Math.max(implied * 100, 2), 98)
   const diff = (model - implied) * 100
@@ -82,7 +94,7 @@ function ProbGauge({ model, implied, isNba }: { model: number; implied: number; 
       <div className="flex items-center justify-between text-xs">
         <span className={`flex items-center gap-1.5 font-medium ${positive ? (isNba ? 'text-sky' : 'text-lime') : 'text-fg-2'}`}>
           <span className={`inline-block size-2 rounded-full ${isNba ? 'bg-sky' : 'bg-lime'} ${positive ? 'animate-pulse' : ''}`} />
-          Modelo: <strong className="font-mono text-fg">{modelPct.toFixed(0)}%</strong>
+          {label}: <strong className="font-mono text-fg">{modelPct.toFixed(0)}%</strong>
         </span>
         <span className={`font-mono font-bold text-sm ${positive ? (isNba ? 'text-sky' : 'text-lime') : 'text-faint'}`}>
           {positive ? `+${diff.toFixed(1)}%` : `${diff.toFixed(1)}%`}
@@ -338,6 +350,7 @@ export function PickTicket({
               model={pick.model_probability}
               implied={pick.implied_probability}
               isNba={isNba}
+              label={pick.trial ? 'Otras casas' : undefined}
             />
           </div>
 
@@ -358,13 +371,15 @@ export function PickTicket({
           })()}
 
           {/* Nota backtest */}
-          {scope === 'europa' && (
+          {scope === 'europa' && !pick.trial && (
             <p className="m-0 text-xs leading-relaxed text-faint">
               {pick.historical_skill === null
                 ? 'Mercado sin backtest: el modelo no tiene habilidad demostrada aquí.'
                 : `Habilidad en este mercado: ${pick.historical_skill >= 0 ? '+' : ''}${(pick.historical_skill * 100).toFixed(1)} pts sobre la tasa base (${pick.backtest_n_bets} apuestas de backtest) · Estimada = cuota justa de otras casas + modelo ponderado.`}
             </p>
           )}
+
+          {pick.trial && <TrialNote stake={pick.kelly_fraction} />}
 
           <Result pick={pick} />
 
@@ -507,7 +522,7 @@ export function PickTicket({
             </span>
           </div>
           <div className="flex flex-col gap-0.5 rounded-xl border border-ink-700 bg-ink-800/50 p-2.5">
-            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">Modelo</span>
+            <span className="text-[9px] font-bold uppercase tracking-wider text-muted">{pick.trial ? 'Otras casas' : 'Modelo'}</span>
             <span className="font-mono text-sm font-bold text-fg">{pct(pick.model_probability)}</span>
           </div>
           <div className="flex flex-col gap-0.5 rounded-xl border border-ink-700 bg-ink-800/50 p-2.5">
@@ -529,6 +544,8 @@ export function PickTicket({
             style={{ left: `${Math.min(pick.implied_probability * 100, 100)}%` }}
           />
         </div>
+
+        {pick.trial && <TrialNote stake={pick.kelly_fraction} min={pick.min_odds} />}
 
         <Result pick={pick} />
 

@@ -72,6 +72,16 @@ def _version(scope: str, settings: Settings) -> str:
     return settings.colombia_model_version if scope == "colombia" else settings.model_version
 
 
+def _shown(scope: str, settings: Settings):
+    """Lo que se MUESTRA como pick: los del apartado y, en Europa, también los
+    emitidos por precio a prueba (tarjetas), con su etiqueta. Los contadores
+    siguen usando _version: lo a prueba se cuenta aparte."""
+    own = Prediction.model_version == _version(scope, settings)
+    if scope != "europa":
+        return own
+    return or_(own, and_(Prediction.model_version == settings.price_model_version, Prediction.is_pick_of_day.is_(True)))
+
+
 _DAY_QUERY = Query(default=None, description="Día a consultar (YYYY-MM-DD) en la zona `tz`. Por defecto hoy.")
 _TZ_QUERY = Query(default=None, description="Zona horaria IANA del usuario, ej. America/Bogota. Por defecto UTC.")
 
@@ -134,6 +144,7 @@ def _to_response(pred: Prediction, cls=PickOfTheDayResponse):
             ),
         ),
         is_pick_of_day=pred.is_pick_of_day,
+        trial=pred.model_version == get_settings().price_model_version,
     )
 
 
@@ -168,7 +179,7 @@ def get_top_picks(
         select(Prediction)
         .join(Match, Prediction.match_id == Match.id)
         .where(
-            Prediction.model_version == _version(scope, settings),
+            _shown(scope, settings),
             Match.kickoff_utc >= today_start,
             Match.kickoff_utc < today_end,
             or_(
@@ -316,7 +327,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
             .join(Match, Prediction.match_id == Match.id)
             .where(
                 Match.kickoff_utc >= start, Match.kickoff_utc < end,
-                Prediction.model_version == _version(scope, settings),
+                _shown(scope, settings),
                 or_(Prediction.is_pick_of_day.is_(True), eligible_cond),
             )
         ).scalars().all()
@@ -327,7 +338,7 @@ def get_todays_matches(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY
 
     preds_stmt = (
         select(Prediction)
-        .where(Prediction.match_id.in_(match_ids), Prediction.model_version == version)
+        .where(Prediction.match_id.in_(match_ids), _shown(scope, settings))
         .order_by(Prediction.is_pick_of_day.desc(), Prediction.expected_value.desc())
     )
     preds = db.execute(preds_stmt).scalars().all() if match_ids else []
@@ -551,7 +562,8 @@ def get_match_markets(
     picked = {
         (p.market, p.selection)
         for p in db.execute(select(Prediction).where(
-            Prediction.match_id == match_id, Prediction.is_pick_of_day.is_(True), Prediction.model_version == version)).scalars().all()
+            Prediction.match_id == match_id, Prediction.is_pick_of_day.is_(True),
+            _shown("colombia" if is_colombian(match) else "europa", settings))).scalars().all()
     }
 
     rows: list[MarketRow] = []

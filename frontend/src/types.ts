@@ -29,6 +29,8 @@ export interface PickOfTheDay {
   closing_odds: number | null
   /** Cuota mínima a la que el pick sigue valiendo la pena, en cualquier casa. */
   min_odds: number | null
+  /** Elegido por precio y a prueba (tarjetas): apuesta chica y contador aparte. */
+  trial?: boolean
   /** Líneas de jugadores de la NBA: a quién se refiere el pick. */
   player?: string | null
   /** Cuota de una casa de referencia (Bet365): no se apuesta ahí; buscarla en Betano. */
