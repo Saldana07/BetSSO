@@ -24,6 +24,7 @@ import { PickTicket } from './components/PickTicket'
 import { LikelyList } from './components/LikelyList'
 import { ModelLinesCard } from './components/ModelLinesCard'
 import { PriceTrial } from './components/PriceTrial'
+import { ExtraTrial } from './components/ExtraTrial'
 import { RealOddsCard } from './components/RealOddsCard'
 import { EmptyPicks } from './components/PicksExtras'
 import { ColombiaCard, NbaDataCard, NbaPropsValidationCard, NbaSeasonCard, NbaValidationCard } from './components/Sections'
@@ -420,6 +421,16 @@ function App() {
                 ))}
           </section>
 
+          {scope === 'europa' && (
+            <ExtraTrial
+              day={day}
+              when={when}
+              refreshKey={refreshKey}
+              onOpen={(l) =>
+                setSelected({ match: { match_id: l.match_id, home_team: l.home_team, away_team: l.away_team, league: l.league, kickoff_utc: l.kickoff_utc } })
+              }
+            />
+          )}
           {isNba(scope) && (
             <OddsRangePanel day={day} kind={scope === 'nba_players' ? 'player' : 'team'} when={when} refreshKey={refreshKey} />
           )}

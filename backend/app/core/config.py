@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     # Picks mixtos (modelo + casa, muy probables): ver ml/value_betting/mixed_lines.py.
     mixed_model_version: str = "mixto-v1"
     mixed_picks_count: int = 4
+    # Goles, córners y faltas a prueba, sin ventaja comprobada: ver ml/value_betting/extra_lines.py.
+    extra_model_version: str = "extra-v1"
+    extra_per_family: int = 3
     # Fútbol colombiano: modelo, picks, evaluaciones y contadores propios
     # (apartado aparte en la app; no suma a los contadores de Europa).
     colombia_model_version: str = "col-v1"

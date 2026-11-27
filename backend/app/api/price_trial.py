@@ -11,6 +11,7 @@ from app.api.predictions import _DAY_QUERY, _TZ_QUERY, _day_bounds
 from app.core.config import Settings, get_settings
 from app.database import get_db
 from app.models import Match, Prediction
+from ml.value_betting.extra_lines import EXTRA_FAMILIES
 from ml.value_betting.price_lines import TRIAL_FAMILIES, TRIAL_MAX_STAKE, closing_prices, price_check, summarize
 from ml.value_betting.real_odds_check import MIN_FOR_VALIDATION, family
 
@@ -49,7 +50,13 @@ class MixedCounter(BaseModel):
     roi: float | None
 
 
+class ExtraLine(TrialLine):
+    group: str                   # Goles | Córners | Faltas
+
+
 class TrialResponse(BaseModel):
+    extra_lines: list[ExtraLine]  # goles, córners y faltas a prueba (sin ventaja comprobada)
+    extra: list[MixedCounter]
     mixed: list[MixedCounter]    # picks muy probables (modelo + casa), por rango de cuota
     goal: int
     max_stake: float
@@ -94,7 +101,24 @@ def price_trial(day: date | None = _DAY_QUERY, tz: str | None = _TZ_QUERY, db: S
         if ps or not mixed:
             k = summarize(label, ps, {})
             mixed.append(MixedCounter(label=label, n=k.n, won=k.won, roi=k.roi))
+    extra_today = db.execute(select(Prediction).join(Match, Prediction.match_id == Match.id).where(
+        Prediction.model_version == settings.extra_model_version, Prediction.is_pick_of_day.is_(True),
+        Match.kickoff_utc >= start, Match.kickoff_utc < end).order_by(Match.kickoff_utc)).scalars().all()
+    extra_lines = [ExtraLine(
+        group=EXTRA_FAMILIES[family(p.market)], match_id=p.match_id, home_team=p.match.home_team.name,
+        away_team=p.match.away_team.name, league=p.match.league.name, kickoff_utc=p.match.kickoff_utc,
+        market=p.market, selection=p.selection, bookmaker=p.bookmaker or "", odds=float(p.bookmaker_odds),
+        probability=float(p.model_probability), expected_value=float(p.expected_value), min_odds=0,
+        stake=float(p.kelly_fraction or 0), is_win=p.is_win) for p in extra_today]
+    extra_played = list(db.execute(select(Prediction).where(
+        Prediction.model_version == settings.extra_model_version, Prediction.is_pick_of_day.is_(True),
+        Prediction.is_win.isnot(None))).scalars())
+    extra = []
+    for fam, label in EXTRA_FAMILIES.items():
+        k = summarize(label, [p for p in extra_played if family(p.market) == fam], {})
+        extra.append(MixedCounter(label=label, n=k.n, won=k.won, roi=k.roi))
     return TrialResponse(
+        extra_lines=extra_lines, extra=extra,
         mixed=mixed,
         goal=MIN_FOR_VALIDATION, max_stake=TRIAL_MAX_STAKE, status=status, measured=sum(t.n for t in trial),
         lines=lines, following_today=sum(1 for p in today if not p.is_pick_of_day),

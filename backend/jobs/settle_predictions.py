@@ -14,7 +14,7 @@ Uso:
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -146,7 +146,8 @@ def settle(db: Session) -> dict:
         select(Prediction)
         .join(Match, Prediction.match_id == Match.id)
         .where(Prediction.closing_odds.is_(None), Match.status == "FINISHED",
-               or_(Prediction.is_pick_of_day.is_(True), Prediction.model_version == settings.price_model_version),
+               or_(and_(Prediction.is_pick_of_day.is_(True), Prediction.model_version != settings.extra_model_version),
+                   Prediction.model_version == settings.price_model_version),
                Match.kickoff_utc > now - CLOSING_WINDOW)
     ).scalars().all()
     stats["closing_captured"] = _capture_closing_odds(db, needs_closing)

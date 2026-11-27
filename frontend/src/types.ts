@@ -580,7 +580,13 @@ export interface PriceTrialLine {
   is_win: boolean | null
 }
 
+export interface ExtraLine extends PriceTrialLine {
+  group: 'Goles' | 'Córners' | 'Faltas'
+}
+
 export interface PriceTrialResponse {
+  extra_lines: ExtraLine[]
+  extra: { label: string; n: number; won: number; roi: number | null }[]
   goal: number
   max_stake: number
   status: 'A_PRUEBA' | 'DETENIDA' | 'COMPLETA'

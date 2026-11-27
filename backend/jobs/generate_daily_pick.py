@@ -31,6 +31,7 @@ from ml.features.colombia import is_colombian
 from ml.features.count_stats import ALL_SPECS
 from ml.value_betting.blend import LiveWeights, load_live_weights
 from ml.value_betting.confidence import MIN_BACKTEST_BETS, SkillEvidence
+from ml.value_betting.extra_lines import choose as choose_extra, extra_lines
 from ml.value_betting.mixed_lines import mixed_lines
 from ml.value_betting.picks import merge_with_issued
 from ml.value_betting.price_lines import TRIAL_FAMILIES, price_check, price_lines, trial_open
@@ -256,7 +257,7 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
         # tal cual se emitieron (ver ml/value_betting/picks.py).
         match_ids = [m.id for m in matches]
         versions = [settings.model_version, settings.colombia_model_version, settings.price_model_version,
-                    settings.mixed_model_version]
+                    settings.mixed_model_version, settings.extra_model_version]
         issued = db.execute(select(Prediction).where(
             Prediction.match_id.in_(match_ids), Prediction.model_version.in_(versions),
             Prediction.is_pick_of_day.is_(True))).scalars().all() if match_ids else []
@@ -273,6 +274,7 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
         colombia_candidates: list[Prediction] = []
         by_price: list[Prediction] = []
         mixed: list[Prediction] = []
+        extra: list[Prediction] = []
         n_evaluations = 0
         evidence_cache: dict[tuple[str, str], SkillEvidence] = {}
 
@@ -320,6 +322,7 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             n_evaluations += len(result.evaluations)
             if not colombian:
                 mixed += mixed_lines(result.evaluations, settings, datetime.now(timezone.utc))
+                extra += extra_lines(result.evaluations, settings, datetime.now(timezone.utc))
                 by_price += price_lines(match, MARKETS, lambda market, match_id=match.id: _latest_odds(db, match_id, market),
                                         settings, datetime.now(timezone.utc))
             (colombia_candidates if colombian else candidates).extend(result.candidates)
@@ -366,6 +369,16 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             p.is_pick_of_day = True
         db.add_all(chosen)
         print(f"Europa, muy probables (modelo + casa): {len(kept_mixed)} ya emitidas y {len(chosen)} nuevas de {len(mixed)}.")
+        for p in chosen:
+            print(f"  match={p.match_id} {p.market}/{p.selection} odds={p.bookmaker_odds} p={float(p.model_probability):.3f}")
+
+        # Goles, córners y faltas a prueba (sin ventaja comprobada): sección y contador propios.
+        kept_extra = [p for p in issued if p.model_version == settings.extra_model_version]
+        chosen = choose_extra(extra, kept_extra, settings.extra_per_family)
+        for p in chosen:
+            p.is_pick_of_day = True
+        db.add_all(chosen)
+        print(f"Europa, goles/córners/faltas a prueba: {len(kept_extra)} ya emitidas y {len(chosen)} nuevas.")
         for p in chosen:
             print(f"  match={p.match_id} {p.market}/{p.selection} odds={p.bookmaker_odds} p={float(p.model_probability):.3f}")
 
