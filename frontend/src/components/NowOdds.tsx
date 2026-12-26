@@ -10,14 +10,14 @@ export function ago(iso: string): string {
 /** Pick con cuota de Bet365 (referencia): dónde y desde cuánto apostarlo. */
 export function ReferenceNote({ bookmaker, min, className = '' }: { bookmaker?: string | null; min?: number | null; className?: string }) {
   return (
-    <p className={`m-0 rounded-lg border border-warn/40 bg-warn/5 px-3 py-2 text-xs font-semibold text-warn ${className}`}>
+    <span className={`block text-[13px] text-warn ${className}`}>
       Cuota de {bookmaker ?? 'una casa de referencia'}: solo referencia, ahí no apuestas.
       {min != null ? ` En Betano apuéstala solo si paga ${min.toFixed(2)} o más.` : ' Búscala en Betano y compara.'}
-    </p>
+    </span>
   )
 }
 
-export function NowOdds({ issued, current, at, gone, min, bookmaker, className = '' }: {
+export function NowOdds({ issued, current, at, gone, min, bookmaker, quiet = false, className = '' }: {
   issued: number
   current?: number | null
   at?: string | null
@@ -25,24 +25,27 @@ export function NowOdds({ issued, current, at, gone, min, bookmaker, className =
   /** Por debajo de esta cuota ya no conviene. */
   min?: number | null
   bookmaker?: string | null
+  /** En listas: solo se dice algo si la cuota cambió. */
+  quiet?: boolean
   className?: string
 }) {
   if (!at) return null
   const book = bookmaker ?? 'la casa'
   if (gone || current == null) {
     return (
-      <p className={`m-0 text-xs font-semibold text-warn ${className}`}>
+      <span className={`block text-[13px] text-warn ${className}`}>
         {book} ya no ofrece esta línea ({ago(at)}): la movió. No la apuestes a otra línea sin revisar.
-      </p>
+      </span>
     )
   }
   const low = min != null && current < min
   const moved = Math.abs(current - issued) >= 0.005
+  if (quiet && !moved && !low) return null
   return (
-    <p className={`m-0 text-xs ${low ? 'font-semibold text-loss' : moved ? 'text-warn' : 'text-muted'} ${className}`}>
-      Ahora en {book}: <span className="font-mono font-bold">{current.toFixed(2)}</span>
-      {moved && <> (se emitió a <span className="font-mono">{issued.toFixed(2)}</span>)</>} · {ago(at)}
+    <span className={`block text-[13px] ${low ? 'text-loss' : moved ? 'text-warn' : 'text-muted'} ${className}`}>
+      Ahora en {book}: <span className="font-semibold tabular-nums">{current.toFixed(2)}</span>
+      {moved && <> (se emitió a <span className="tabular-nums">{issued.toFixed(2)}</span>)</>} · {ago(at)}
       {low && <> · ya no conviene: pide {min!.toFixed(2)} o más</>}
-    </p>
+    </span>
   )
 }

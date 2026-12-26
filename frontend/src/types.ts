@@ -195,21 +195,6 @@ export interface MatchMarkets extends Omit<MatchSummary, 'n_markets' | 'has_pick
   rows: MarketRow[]
 }
 
-export const VALIDATION_LABELS: Record<Validation, { label: string; hint: string }> = {
-  VALIDADO: {
-    label: 'Validado',
-    hint: 'Backtest contra cuotas o resultados reales con habilidad ≥ 0: el modelo al menos no es peor que apostar a ciegas aquí.',
-  },
-  SIN_VALIDAR: {
-    label: 'Sin validar',
-    hint: 'No hay backtest para este mercado. El EV es una opinión del modelo sin evidencia de que sepa algo que el mercado no sepa.',
-  },
-  SIN_VENTAJA: {
-    label: 'Sin ventaja',
-    hint: 'Backtest con cuotas reales: el modelo pierde contra el mercado en este mercado. Un EV positivo aquí es casi seguro un error del modelo.',
-  },
-}
-
 export const OUTCOME_LABELS: Record<keyof OutcomeProbs, string> = {
   HOME: 'Victoria local',
   DRAW: 'Empate',
@@ -408,8 +393,6 @@ export interface ActionEstimates {
 }
 
 /** Tamaño de las tarjetas (picks y análisis), elegido por el usuario. */
-export type CardSize = 'compacto' | 'normal'
-
 // --- Combinada recomendada (modelo de forma reciente, apartado aparte) ----------
 
 export type ComboResult = 'WON' | 'LOST' | 'VOID'
@@ -526,15 +509,6 @@ export interface LikelyBet {
   odds: number
   probability: number
   is_win?: boolean | null
-}
-
-export interface LikelyResponse {
-  day: string
-  min_probability: number
-  min_odds: number
-  max_odds: number
-  bets: LikelyBet[]
-  record: { n: number; won: number; expected: number; roi: number } | null
 }
 
 export interface LikelyOption {
@@ -662,39 +636,6 @@ export interface PlanItem {
 }
 
 /** Picks NBA por rango de cuota (GET /api/nba/by-odds). */
-export interface OddsRangeLine {
-  match_id: number
-  home_team: string
-  away_team: string
-  league: string
-  kickoff_utc: string
-  status: string
-  final_score: string | null
-  market: string
-  selection: string
-  player?: string | null
-  bookmaker: string
-  odds: number
-  odds_at: string | null
-  /** Precio justo de las casas (sin margen); en las alternativas de jugador, anclado a su línea principal. */
-  probability: number
-  expected_value: number
-  break_even_odds: number
-  is_win: boolean | null
-  estimated: boolean
-  /** Pasa la regla de los picks con precio justo directo: ventaja real. */
-  eligible: boolean
-}
-
-export interface OddsRangeResponse {
-  kind: 'team' | 'player'
-  odds_min: number
-  odds_max: number
-  lines: OddsRangeLine[]
-  with_edge: number
-  total: number
-}
-
 export interface PlanDayRecord {
   day: string
   stake: number

@@ -430,9 +430,12 @@ def game_markets(match_id: int, kind: Kind = _KIND, db: Session = Depends(get_db
     if not evals:
         raise HTTPException(404, "Este partido aún no tiene " + ("líneas de jugadores evaluadas." if kind == "player"
                                                                  else "cuotas evaluadas."))
-    picked = set(db.execute(select(NbaPrediction.market, NbaPrediction.selection).where(
-        NbaPrediction.game_id == g.id, NbaPrediction.is_pick_of_day.is_(True),
-        NbaPrediction.model_version == version)).all())
+    # Probabilidad de cada pick: la de las DEMÁS casas (la de la evaluación
+    # incluye a la que paga, y haría ver el pick como si no tuviera ventaja).
+    picked = {(m, sel): float(p) for m, sel, p in db.execute(
+        select(NbaPrediction.market, NbaPrediction.selection, NbaPrediction.model_probability).where(
+            NbaPrediction.game_id == g.id, NbaPrediction.is_pick_of_day.is_(True),
+            NbaPrediction.model_version == version))}
     # Misma regla que los picks: precio justo de las casas contra la cuota, y
     # solo líneas que se pueden apostar en las casas del usuario. Así "lo más
     # favorable" coincide con el pick en vez de contradecirlo.
@@ -442,6 +445,9 @@ def game_markets(match_id: int, kind: Kind = _KIND, db: Session = Depends(get_db
     for e in evals:
         fair, ev = _rule(e)
         is_pick = (e.market, e.selection) in picked
+        if is_pick:
+            fair = picked[e.market, e.selection]
+            ev = fair * float(e.best_odds) - 1
         rows.append(MarketRow(
             market=e.market, selection=e.selection, bookmaker=e.best_bookmaker or "", odds=float(e.best_odds),
             model_probability=fair, implied_probability=1 / float(e.best_odds),

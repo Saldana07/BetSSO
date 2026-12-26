@@ -50,3 +50,8 @@ export function resetTime(status: ActionStatus | null): string {
   if (!status) return '7:00 p. m.'
   return new Date(status.quota.resets_at).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
 }
+
+/** "7:30 p. m." */
+export function hour(iso: string): string {
+  return new Date(iso).toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
+}

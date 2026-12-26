@@ -1458,7 +1458,22 @@ midiendo con cada partido. `python -m ml.nba.props` reentrena y valida
 (`--reusar-ajuste` solo repite la validación); resultado en
 `models/nba/props.json`.
 
-## Interfaz "Boleto nocturno"
+## Interfaz (rediseño del 26/12)
+
+Pedido del usuario: más limpia. Oscura y plana, un solo tipo de letra (Inter),
+sin brillos ni rejilla; lima solo para la ventaja y el botón principal. La
+barra lateral solo tiene los apartados. Cada apartado se parte en tres vistas,
+**Picks**, **Partidos** y **Resultados** (`?seccion=` y `?vista=`: «atrás» del
+navegador funciona, `useRoute.ts`). Una apuesta es una fila (`BetList.tsx`);
+lo demás sale al tocarla. Todas las acciones, con lo que hacen y las consultas
+que gastan, están en el menú «Actualizar» (`ActionMenu.tsx`). Se quitaron el
+panel "Partidos por cuota", el filtro de confianza, los cuatro indicadores de
+arriba, el tamaño de las tarjetas y la lista "Las más probables" (cada partido
+ya muestra su línea «Casas»). `useApi.ts` cancela las peticiones viejas y no
+borra lo que se ve al recargar; con la pestaña oculta no se consulta nada.
+Ventanas, menús y ayudas usan `<dialog>` y `popover` nativos, sin librerías.
+
+## Interfaz anterior: "Boleto nocturno"
 
 Tablero oscuro (un solo tema) con barra lateral: los tres apartados con su
 contador, las consultas de fútbol y de baloncesto del día y "Recargar" (solo

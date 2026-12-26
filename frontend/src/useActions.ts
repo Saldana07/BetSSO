@@ -14,10 +14,11 @@ export interface Actions {
   status: ActionStatus | null
   estimates: ActionEstimates | null
   error: string | null
-  autoStarted: boolean
   /** La última acción terminada de ESTE apartado (fútbol o NBA). */
   latest: [AnyActionName, ActionResult] | undefined
   run: (action: ActionName) => void
+  /** Pregunta pendiente antes de gastar muchas consultas. */
+  confirm: { text: string; accept: () => void; cancel: () => void } | null
 }
 
 /** Consultas a la API y las acciones que las gastan. Entrar a la página solo
@@ -36,7 +37,7 @@ export function useActions(scope: Scope, onFinished: () => void, watchNbaOdds = 
   const [status, setStatus] = useState<ActionStatus | null>(null)
   const [estimates, setEstimates] = useState<ActionEstimates | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [autoStarted, setAutoStarted] = useState(false)
+  const [asking, setAsking] = useState<{ text: string; action: ActionName } | null>(null)
   const wasRunning = useRef(false)
 
   const refresh = useCallback(async () => {
@@ -58,17 +59,16 @@ export function useActions(scope: Scope, onFinished: () => void, watchNbaOdds = 
 
   const launch = useCallback(
     async (action: ActionName, auto = false) => {
+      let failure: string | null = null
       try {
         const res = await launchAction(action, auto)
-        if (res.started) {
-          wasRunning.current = true
-          if (auto) setAutoStarted(true)
-        }
+        if (res.started) wasRunning.current = true
       } catch (err) {
         // La automática puede chocar con otra pestaña que ya la lanzó: no es un error.
-        if (!auto) setError(err instanceof Error ? err.message : 'No se pudo lanzar la acción.')
+        if (!auto) failure = err instanceof Error ? err.message : 'No se pudo lanzar la acción.'
       }
       await refresh()
+      if (failure) setError(failure)
     },
     [refresh],
   )
@@ -96,8 +96,16 @@ export function useActions(scope: Scope, onFinished: () => void, watchNbaOdds = 
   const running = status?.running ?? null
   useEffect(() => {
     if (!running) return
-    const id = window.setInterval(refresh, POLL_MS)
-    return () => window.clearInterval(id)
+    // Con la pestaña oculta no se pregunta; al volver, enseguida.
+    const poll = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    const id = window.setInterval(poll, POLL_MS)
+    document.addEventListener('visibilitychange', poll)
+    return () => {
+      window.clearInterval(id)
+      document.removeEventListener('visibilitychange', poll)
+    }
   }, [running, refresh])
 
   const run = (action: ActionName) => {
@@ -105,7 +113,8 @@ export function useActions(scope: Scope, onFinished: () => void, watchNbaOdds = 
     if (status && action !== 'completar' && n > CONFIRM_ABOVE) {
       const q = NBA_ACTIONS.includes(action) ? status.quota_basketball : status.quota
       const left = Math.max(0, q.limit - q.used)
-      if (!window.confirm(`Esto gastará unas ${n} de las ${left} consultas que te quedan hoy. ¿Seguir?`)) return
+      setAsking({ action, text: `Esto gastará unas ${n} de las ${left} consultas que te quedan hoy. ¿Seguir?` })
+      return
     }
     launch(action)
   }
@@ -116,8 +125,14 @@ export function useActions(scope: Scope, onFinished: () => void, watchNbaOdds = 
   const latest = status
     ? (Object.entries(status.last) as [AnyActionName, ActionResult][])
         .filter(([a]) => inThisSection(a))
-        .sort((a, b) => b[1].finished_at.localeCompare(a[1].finished_at))[0]
+        .toSorted((a, b) => b[1].finished_at.localeCompare(a[1].finished_at))[0]
     : undefined
 
-  return { status, estimates, error, autoStarted, latest, run }
+  const confirm = asking && {
+    text: asking.text,
+    accept: () => void launch(asking.action),
+    cancel: () => setAsking(null),
+  }
+
+  return { status, estimates, error, latest, run, confirm }
 }

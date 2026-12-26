@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
@@ -142,6 +142,10 @@ def plan_of_day(day: date | None = None, tz: str | None = None, db: Session = De
     now = datetime.now(timezone.utc)
     today = now.astimezone(zone).date()
     day = day or today
+    if day == today:
+        # Dos lecturas a la vez (dos pestañas) no emiten el plan de hoy dos veces:
+        # la segunda espera y lee el que dejó la primera.
+        db.execute(text("SELECT pg_advisory_xact_lock(hashtext('bank_plan'))"))
     month_plans = db.execute(select(BankPlan).where(BankPlan.day >= day.replace(day=1), BankPlan.day <= day)
                              .order_by(BankPlan.day)).scalars().all()
     # Ayer puede ser del mes anterior.

@@ -98,3 +98,15 @@ export function formatSelection(market: string, selection: string, teams?: Teams
   if (market.startsWith('TOTAL_')) return `${SELECTION_LABELS[selection] ?? selection} ${line(market, 'TOTAL_')} puntos`
   return side(selection)
 }
+
+/** La apuesta completa en una frase, sin tener que leer aparte el mercado:
+ *  "Gana Millonarios", "Ambos marcan: sí", "Más de 2.5 goles". */
+export function betLabel(market: string, selection: string, teams: Teams, player?: string | null): string {
+  const text = formatSelection(market, selection, teams)
+  if (player) return `${player}: ${text.charAt(0).toLowerCase()}${text.slice(1)}`
+  if ((market === '1X2' || market === 'ML') && selection !== 'DRAW') return `Gana ${text}`
+  if (market === 'BTTS') return `Ambos marcan: ${text.toLowerCase()}`
+  if (market === 'EXACT_SCORE') return `Marcador ${text}`
+  if (market.startsWith('AH_')) return `${text} (hándicap)`
+  return text
+}

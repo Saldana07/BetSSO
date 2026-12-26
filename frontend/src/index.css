@@ -1,48 +1,35 @@
 @import "tailwindcss";
 
-/* "Premium Dark" (UI/UX Pro Max, 30/10): base carbón casi negra, bordes
-   definidos, lima neón SOLO para la ventaja (+EV), dorado para lo destacado
-   (pronóstico principal, pick del día). Inter para todo; Roboto Mono con
-   cifras tabulares para cuotas y porcentajes. Contraste de texto >= 4.5:1. */
+/* Oscuro y plano: fondo casi negro, un solo nivel de panel y bordes finos.
+   Lima SOLO para la ventaja y la acción principal; ámbar para avisos.
+   Contraste de texto >= 4.5:1. */
 @theme {
   --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-display: "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Roboto Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  --color-ink-950: #07090c; /* fondo */
-  --color-ink-900: #0b0e12; /* barra lateral, modal, pozos */
-  --color-ink-850: #10141a; /* tarjetas */
-  --color-ink-800: #151a21; /* celdas dentro de tarjetas */
-  --color-ink-750: #181e26; /* ítem activo */
-  --color-ink-700: #1d232c; /* separadores suaves */
-  --color-ink-600: #262d38; /* bordes */
-  --color-ink-500: #323a47; /* bordes marcados */
-  --color-ink-400: #434c5a;
+  --color-ink-950: #0a0c0f; /* fondo */
+  --color-ink-900: #101317; /* paneles */
+  --color-ink-850: #161a1f; /* panel al pasar el mouse, menús */
+  --color-ink-800: #1b2026; /* celdas, botones suaves */
+  --color-ink-750: #20262d; /* ítem activo */
+  --color-ink-700: #21272e; /* separadores y borde de panel */
+  --color-ink-600: #2b323b; /* bordes de controles */
+  --color-ink-500: #3a434e; /* bordes marcados */
 
-  --color-fg: #f3f5f8;
-  --color-fg-2: #ccd2db;
-  --color-muted: #a5adba;
-  --color-faint: #8b94a3;
+  --color-fg: #f2f4f7;
+  --color-fg-2: #cdd3db;
+  --color-muted: #a0a8b4;
+  --color-faint: #8a93a0;
 
-  --color-lime: #b9f53c; /* neón: ventaja (+EV) y acciones principales */
-  --color-gold: #f5c542; /* destacado: pronóstico principal, pick del día */
-  --color-gold-bg: #1d1708;
-  --color-gold-line: #4a3a12;
-  --color-sky: #7cc7ff; /* NBA e información */
-  --color-sky-bg: #0f1d2c;
-  --color-sky-line: #1e3a55;
-  --color-sky-fg: #d5ecff;
+  --color-lime: #b9f53c;
   --color-win: #6ee7a8;
   --color-loss: #ff9a85;
-  --color-loss-line: #5a2e27;
   --color-warn: #f2c14e;
-  --color-warn-fg: #f2d48a;
-  --color-warn-bg: #1e1a10;
-  --color-warn-line: #3d3419;
 }
 
 :root {
   color-scheme: dark;
+  accent-color: var(--color-lime);
+  scrollbar-color: var(--color-ink-500) transparent;
 }
 
 body {
@@ -53,44 +40,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* Fondo: rejilla técnica muy tenue con un halo lima arriba. */
-.bg-dots {
-  background-image:
-    radial-gradient(60rem 28rem at 15% -10%, rgb(185 245 60 / 0.06), transparent 70%),
-    linear-gradient(rgb(255 255 255 / 0.025) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 0.025) 1px, transparent 1px);
-  background-size: auto, 32px 32px, 32px 32px;
-}
+button:not(:disabled), summary { cursor: pointer; }
 
-/* Cifras alineadas: cuotas y porcentajes no "bailan" de una tarjeta a otra. */
-.font-mono {
-  font-variant-numeric: tabular-nums;
-}
-
-/* Tarjeta con borde definido y degradado técnico (borde de 1px). */
-.cyber-card {
-  border: 1px solid transparent;
-  background:
-    linear-gradient(180deg, #121720, var(--color-ink-850) 40%) padding-box,
-    linear-gradient(160deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.04) 45%, rgb(255 255 255 / 0.08)) border-box;
-}
-.cyber-card-value {
-  background:
-    linear-gradient(180deg, #131a12, var(--color-ink-850) 45%) padding-box,
-    linear-gradient(160deg, rgb(185 245 60 / 0.55), rgb(185 245 60 / 0.08) 45%, rgb(245 197 66 / 0.35)) border-box;
-}
-.cyber-card-pick {
-  background:
-    linear-gradient(180deg, #1a170c, var(--color-ink-850) 45%) padding-box,
-    linear-gradient(160deg, rgb(245 197 66 / 0.75), rgb(245 197 66 / 0.12) 45%, rgb(185 245 60 / 0.45)) border-box;
-}
-
-/* Brillo neón SOLO en la cifra de ventaja. */
-.neon-text {
-  text-shadow: 0 0 14px rgb(185 245 60 / 0.45);
-}
-
-/* Títulos parejos y párrafos sin palabra huérfana (modern-web-guidance). */
+/* Títulos parejos y párrafos sin palabra huérfana. */
 h1, h2, h3, h4 { text-wrap: balance; }
 p { text-wrap: pretty; }
 
@@ -100,30 +52,57 @@ p { text-wrap: pretty; }
   overscroll-behavior-inline: contain;
   scrollbar-width: none;
 }
-.scroll-row::-webkit-scrollbar { display: none; }
 
-/* Tarjetas de partidos por debajo de la primera pantalla: se pintan al acercarse. */
-.deferred-card:nth-child(n + 4) {
+/* Filas lejos de la pantalla: se pintan al acercarse. */
+.deferred-row:nth-child(n + 12) {
   content-visibility: auto;
-  contain-intrinsic-size: auto none auto 340px;
+  contain-intrinsic-size: auto none auto 84px;
 }
 
-/* Detalle del partido: ventana nativa; en celular, a pantalla completa. */
-.match-dialog {
+/* --- Ventanas y menús nativos ------------------------------------------------ */
+
+.modal {
   margin: auto;
   max-height: min(90dvh, 60rem);
-  border-radius: 1.5rem;
   overflow-y: auto;
 }
-.match-dialog:modal { overscroll-behavior: contain; }
-.match-dialog::backdrop {
-  background: rgb(0 0 0 / 0.72);
-  backdrop-filter: blur(4px);
-  overflow: hidden;
-  overscroll-behavior: contain;
+.modal:modal { overscroll-behavior: contain; }
+.modal::backdrop { background: rgb(0 0 0 / 0.7); }
+
+.modal, .modal::backdrop, .menu {
+  opacity: 0;
+  transition: opacity 0.16s ease-out, transform 0.16s ease-out, display 0.16s, overlay 0.16s;
+  transition-behavior: allow-discrete;
 }
+.modal[open], .modal[open]::backdrop, .menu:popover-open { opacity: 1; }
+@starting-style {
+  .modal[open], .modal[open]::backdrop, .menu:popover-open { opacity: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modal { transform: translateY(0.75rem); }
+  .menu { transform: translateY(-0.375rem); }
+  .modal[open], .menu:popover-open { transform: none; }
+  @starting-style {
+    .modal[open] { transform: translateY(0.75rem); }
+    .menu:popover-open { transform: translateY(-0.375rem); }
+  }
+}
+
+.menu { max-height: 80dvh; overflow-y: auto; }
+
+/* Pegado al botón que lo abre; donde no se pueda, queda centrado. */
+@supports (position-area: block-end) {
+  .menu {
+    inset: auto;
+    margin: 0.5rem 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: block-end span-inline-end, block-start span-inline-start;
+  }
+}
+
+/* Detalle del partido: en celular, a pantalla completa. */
 @media (width < 40rem) {
-  .match-dialog {
+  .modal-full {
     width: 100%;
     max-width: 100%;
     height: 100dvh;
@@ -131,6 +110,44 @@ p { text-wrap: pretty; }
     margin: 0;
     border: 0;
     border-radius: 0;
+  }
+}
+
+/* --- Secciones plegables ------------------------------------------------------ */
+
+.disclosure {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  list-style: none;
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--color-fg-2);
+}
+.disclosure::-webkit-details-marker { display: none; }
+.disclosure:hover { color: var(--color-fg); }
+.disclosure::before {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  margin-inline: 0.125rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: -45deg;
+}
+details[open] > .disclosure::before { rotate: 45deg; }
+
+details::details-content {
+  interpolate-size: allow-keywords;
+  overflow: clip;
+}
+details:not([open])::details-content { block-size: 0; }
+@media (prefers-reduced-motion: no-preference) {
+  .disclosure::before { transition: rotate 0.16s; }
+  details::details-content {
+    transition: block-size 0.2s ease-out, content-visibility 0.2s;
+    transition-behavior: allow-discrete;
   }
 }
 
