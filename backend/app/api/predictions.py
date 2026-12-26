@@ -72,15 +72,23 @@ def _version(scope: str, settings: Settings) -> str:
     return settings.colombia_model_version if scope == "colombia" else settings.model_version
 
 
+def _price_versions(settings: Settings) -> tuple[str, ...]:
+    return (settings.price_model_version, *settings.price_previous_versions)
+
+
+def _probable_versions(settings: Settings) -> tuple[str, ...]:
+    return (settings.mixed_model_version, *settings.mixed_previous_versions)
+
+
 def _shown(scope: str, settings: Settings):
     """Lo que se MUESTRA como pick: los del apartado y, en Europa, también los
-    emitidos por precio a prueba (tarjetas), con su etiqueta. Los contadores
+    elegidos por precio y los muy probables, con su etiqueta. Los contadores
     siguen usando _version: lo a prueba se cuenta aparte."""
     own = Prediction.model_version == _version(scope, settings)
     if scope != "europa":
         return own
     return or_(own, and_(
-        Prediction.model_version.in_([settings.price_model_version, settings.mixed_model_version]),
+        Prediction.model_version.in_([*_price_versions(settings), *_probable_versions(settings)]),
         Prediction.bookmaker_odds >= settings.odds_min,   # el 24/11 salieron cuatro por debajo, por error
         Prediction.is_pick_of_day.is_(True)))
 
@@ -120,8 +128,9 @@ def _to_response(pred: Prediction, cls=PickOfTheDayResponse):
         historical_skill=float(pred.historical_skill) if pred.historical_skill is not None else None,
         backtest_n_bets=pred.backtest_n_bets,
         min_odds=(
-            round((1 + get_settings().min_pick_ev) / float(pred.model_probability), 2)
-            if float(pred.model_probability) > 0 and pred.model_version != get_settings().mixed_model_version else None
+            round((1 + (get_settings().price_min_ev if pred.model_version == get_settings().price_model_version
+                        else get_settings().min_pick_ev)) / float(pred.model_probability), 2)
+            if float(pred.model_probability) > 0 and pred.model_version not in _probable_versions(get_settings()) else None
         ),
         is_settled=pred.settled_at is not None,
         is_win=pred.is_win,
@@ -147,8 +156,8 @@ def _to_response(pred: Prediction, cls=PickOfTheDayResponse):
             ),
         ),
         is_pick_of_day=pred.is_pick_of_day,
-        trial=pred.model_version == get_settings().price_model_version,
-        probable=pred.model_version == get_settings().mixed_model_version,
+        trial=pred.model_version in _price_versions(get_settings()),
+        probable=pred.model_version in _probable_versions(get_settings()),
     )
 
 
@@ -200,7 +209,8 @@ def get_top_picks(
     # mejor candidato vigente que ya quedó guardado al generar el día.
     eligible = [
         p for p in stored
-        if p.model_version == settings.mixed_model_version and float(p.bookmaker_odds) >= settings.odds_min   # no exigen ventaja
+        if p.model_version in (*_probable_versions(settings), settings.price_model_version)   # ya pasaron su propia regla
+        and float(p.bookmaker_odds) >= settings.odds_min
         or p.kelly_fraction is not None
         and settings.odds_min <= float(p.bookmaker_odds) <= settings.odds_max
         and settings.min_pick_ev <= float(p.expected_value) <= settings.max_plausible_ev
@@ -215,7 +225,7 @@ def get_top_picks(
             by_match[key] = p
     # Con ventaja primero; los muy probables después.
     picks = sorted(by_match.values(),
-                   key=lambda p: (p.model_version == settings.mixed_model_version, -float(p.expected_value)))
+                   key=lambda p: (p.model_version in _probable_versions(settings), -float(p.expected_value)))
     responses = [_to_response(p) for p in picks]
 
     if min_confidence is not None:

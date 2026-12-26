@@ -12,7 +12,7 @@ function statName(market: string): string {
 }
 
 /** De dónde sale la probabilidad del pick. */
-const probLabel = (p: PickOfTheDay) => (p.trial ? 'Otras casas' : p.probable ? 'Modelo + casa' : 'Modelo')
+const probLabel = (p: PickOfTheDay) => (p.trial || p.probable ? 'Otras casas' : 'Modelo')
 
 function Badge({ pick, scope }: { pick: PickOfTheDay; scope: Scope }) {
   if (pick.probable) {
@@ -361,7 +361,7 @@ export function PickTicket({
             if (pick.kelly_fraction && pick.kelly_fraction > 0) {
               items.push({
                 label: 'Apuesta sugerida (banca)',
-                value: `${(pick.kelly_fraction * 100).toFixed(1)}%`,
+                value: `${(pick.kelly_fraction * 100).toFixed(pick.kelly_fraction < 0.01 ? 2 : 1)}%`,
               })
             }
             if (lastMetric) items.push(lastMetric)
@@ -491,7 +491,7 @@ export function PickTicket({
         <dl className="m-0 grid grid-cols-3 gap-px overflow-hidden rounded-xl border border-ink-700 bg-ink-700 text-center">
           {[
             { label: 'Ventaja', value: `${positive ? '+' : ''}${evPct.toFixed(1)}%`, tone: positive ? accent : 'text-fg-2' },
-            { label: 'Apostar', value: pick.kelly_fraction != null ? `${(pick.kelly_fraction * 100).toFixed(1)}%` : '—', tone: 'text-fg' },
+            { label: 'Apostar', value: pick.kelly_fraction != null ? `${(pick.kelly_fraction * 100).toFixed(pick.kelly_fraction < 0.01 ? 2 : 1)}%` : '—', tone: 'text-fg' },
             lastMetric
               ? { label: lastMetric.label === 'Cuota de cierre' ? 'Cierre' : lastMetric.label, value: lastMetric.value, tone: 'text-fg' }
               : { label: 'Vale desde', value: '—', tone: 'text-fg-2' },

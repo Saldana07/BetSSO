@@ -1,24 +1,33 @@
-"""Líneas elegidas por PRECIO (Europa): la casa del usuario paga más de lo justo
+"""Picks de Europa elegidos por PRECIO: la casa del usuario paga más de lo justo
 según las DEMÁS casas. El modelo no interviene.
 
-Por qué: la regla que de verdad decide los picks de Europa es casi toda precio
-(peso del modelo ~0.08), pero el bloqueo por familia medía líneas elegidas por
-el modelo solo; con eso tarjetas quedó bloqueada el 7/11, y como solo los picks
-gastaban consultas la medición se quedó congelada.
+Regla (precio-v2, 26/12/2026), cuotas 1.50-2.00:
+  - justo = mediana de al menos 2 casas distintas de la que paga, sin margen por
+    el método de potencia (ml/value_betting/market.py);
+  - PICK: paga más de 1 % sobre lo justo, en cualquier mercado que forme una
+    partición (1X2, goles, por equipo, hándicap, ambos marcan, córners...);
+  - MUY PROBABLE: 60 % o más y paga entre lo justo y +1 %.
+Un pick por partido.
 
-Aquí se guardan con versión propia (settings.price_model_version, no suman al
-contador de Europa):
-  - familias en TRIAL_FAMILIES (tarjetas): picks A PRUEBA, apuesta chica;
-  - las demás: solo se siguen (is_pick_of_day=False), no se apuestan.
-Ambas se verifican y toman su cierre. Cuenta una línea por partido y familia, y
-solo lo emitido desde el 24/11/2026: el historial que hizo elegir tarjetas
-(23 líneas) no sirve para validarlas.
+Medido con las cuotas guardadas (883 partidos, 14/9-10/12, este mismo código):
+  - pick: 129 apuestas, 65.9 % (lo justo era 60.4 %), +13.5 % (t 1.9), CLV cerca de
+    +3 %; positivo en sep-oct (+9 %) y en nov-dic (+20 %);
+  - muy probable: 49, 67.3 % (justo 64.3 %), +5 % (t 0.5);
+  - la regla anterior (margen proporcional, > 2 %) daba la mitad de apuestas.
+El resultado no es significativo; lo esperable es parecido al CLV (+2 a +3 %), no +10 %.
+
+Por qué no el modelo: "modelo de 65 % o más y de acuerdo con la casa" en 1X2 y
+goles, 2021-2026 con cuotas reales: 1,269 y 355 apuestas, -1.5 % y -3.1 %.
+
+Cuenta solo lo emitido con esta versión: el historial que hizo elegir la regla no
+sirve para validarla. Una familia con 50+ líneas claramente en contra se detiene.
 """
 from __future__ import annotations
 
 import time
 from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import select
@@ -27,29 +36,57 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.models import Match, Odds, Prediction
 from jobs.market_evaluation import _by_bookmaker, reference_probabilities
+from ml.features.count_stats import ALL_SPECS
+from ml.features.poisson_xg import ASIAN_HANDICAP_LINES, TEAM_TOTAL_LINES
 from ml.value_betting.ev_kelly import evaluate_bet
-from ml.value_betting.real_odds_check import (
-    MIN_FOR_VALIDATION, MIN_FOR_VERDICT, FamilyCheck, _mean_t, family,
-)
+from ml.value_betting.market import fair_probabilities
+from ml.value_betting.real_odds_check import MIN_FOR_VERDICT, FamilyCheck, _mean_t, family
 
-TRIAL_FAMILIES = frozenset({"CARDS_OU"})
+PRICE_MARKETS = (["1X2", "BTTS"] + [f"OU_{x}" for x in (1.5, 2.5)]
+                 + [f"TEAM_OU_{side}_{x}" for side in ("HOME", "AWAY") for x in TEAM_TOTAL_LINES]
+                 + [f"AH_{x:+.1f}" for x in ASIAN_HANDICAP_LINES]
+                 + [spec.market(x) for spec in ALL_SPECS for x in spec.lines])
+PRICE_FAMILIES = frozenset(family(m) for m in PRICE_MARKETS)
 TRIAL_MAX_STAKE = 0.005      # 0.5 % de la banca como mucho mientras está a prueba
+PROBABLE_MIN = 0.60
+PROBABLE_STAKE = 0.0025      # apuesta mínima: al precio justo, Kelly da casi 0
+ALL = "TODAS"                # clave de price_check con todos los picks emitidos juntos
 _CACHE_SECONDS = 600
 _cache: dict[str, tuple[float, dict]] = {}
 
 
 def trial_open(fam: str, checks: dict[str, FamilyCheck]) -> bool:
-    """¿La familia sigue a prueba? Hasta 100 líneas, o antes si va claramente mal."""
-    if fam not in TRIAL_FAMILIES:
-        return False
-    c = checks.get(fam)
-    return c is None or (c.n < MIN_FOR_VALIDATION and c.verdict != "EN_CONTRA")
+    """¿La familia sigue? Sí, salvo que con 50 o más líneas vaya claramente en contra (la familia o la regla entera)."""
+    return fam in PRICE_FAMILIES and all(
+        checks[k].verdict != "EN_CONTRA" for k in (fam, ALL) if k in checks)
 
 
-def price_lines(match: Match, markets: list[str], odds_for_market: Callable[[str], list[Odds]],
-                settings: Settings, now: datetime) -> list[Prediction]:
-    """La mejor línea por precio de cada familia en el partido (a lo sumo una)."""
-    best: dict[str, Prediction] = {}
+@dataclass
+class PricedLine:
+    match_id: int
+    market: str
+    selection: str
+    bookmaker: str
+    odds: float
+    fair: float                  # probabilidad justa según las demás casas
+
+    @property
+    def ev(self) -> float:
+        return self.fair * self.odds - 1
+
+    def prediction(self, version: str, settings: Settings, now: datetime, max_stake: float) -> Prediction:
+        bet = evaluate_bet(self.fair, self.odds, kelly_multiplier=settings.kelly_multiplier, max_stake_fraction=max_stake)
+        return Prediction(
+            match_id=self.match_id, model_version=version, market=self.market, selection=self.selection,
+            model_probability=self.fair, bookmaker=self.bookmaker, bookmaker_odds=self.odds,
+            implied_probability=bet.implied_probability, expected_value=bet.expected_value,
+            kelly_fraction=bet.kelly_fraction, is_pick_of_day=False, generated_at=now)
+
+
+def priced_lines(match: Match, odds_for_market: Callable[[str], list[Odds]], settings: Settings,
+                 markets: list[str] = PRICE_MARKETS) -> list[PricedLine]:
+    """Todas las líneas apostables del partido con su precio justo según las demás casas."""
+    out: list[PricedLine] = []
     for market in markets:
         rows = odds_for_market(market)
         by_book = _by_bookmaker(rows)
@@ -59,22 +96,32 @@ def price_lines(match: Match, markets: list[str], odds_for_market: Callable[[str
             if not settings.bookmaker_allowed(o.bookmaker) or not settings.odds_min <= odds <= settings.odds_max:
                 continue
             if o.bookmaker not in refs:
-                refs[o.bookmaker] = reference_probabilities(market, by_book, o.bookmaker, odds_for_market)
+                fair, n = fair_probabilities(market, {b: s for b, s in by_book.items() if b != o.bookmaker}, method="power")
+                refs[o.bookmaker] = fair if n >= settings.price_min_references else {}
             p = refs[o.bookmaker].get(o.selection)
-            if p is None:
-                continue
-            bet = evaluate_bet(p, odds, kelly_multiplier=settings.kelly_multiplier, max_stake_fraction=TRIAL_MAX_STAKE)
-            if not settings.min_pick_ev <= bet.expected_value <= settings.max_plausible_ev:
-                continue
-            fam = family(market)
-            if fam in best and float(best[fam].expected_value) >= bet.expected_value:
-                continue
-            best[fam] = Prediction(
-                match_id=match.id, model_version=settings.price_model_version, market=market, selection=o.selection,
-                model_probability=p, bookmaker=o.bookmaker, bookmaker_odds=odds,
-                implied_probability=bet.implied_probability, expected_value=bet.expected_value,
-                kelly_fraction=bet.kelly_fraction, is_pick_of_day=False, generated_at=now)
-    return list(best.values())
+            if p is not None and p * odds - 1 <= settings.max_plausible_ev:   # más: cuota mal cargada
+                out.append(PricedLine(match.id, market, o.selection, o.bookmaker, odds, p))
+    return out
+
+
+def price_lines(lines: list[PricedLine], settings: Settings, now: datetime) -> list[Prediction]:
+    """La mejor línea por precio de cada familia (a lo sumo una)."""
+    best: dict[str, PricedLine] = {}
+    for x in lines:
+        fam = family(x.market)
+        if x.ev > settings.price_min_ev and (fam not in best or x.ev > best[fam].ev):
+            best[fam] = x
+    return [x.prediction(settings.price_model_version, settings, now, TRIAL_MAX_STAKE) for x in best.values()]
+
+
+def probable_line(lines: list[PricedLine], settings: Settings, now: datetime) -> Prediction | None:
+    """La más probable del partido que paga al menos lo justo (sin llegar a pick por precio)."""
+    pool = [x for x in lines if x.fair >= PROBABLE_MIN and 0 < x.ev <= settings.price_min_ev]
+    if not pool:
+        return None
+    p = max(pool, key=lambda x: x.fair).prediction(settings.mixed_model_version, settings, now, PROBABLE_STAKE)
+    p.kelly_fraction = PROBABLE_STAKE
+    return p
 
 
 def one_per_match_family(preds: list[Prediction]) -> list[Prediction]:
@@ -131,5 +178,6 @@ def price_check(db: Session, settings: Settings, fresh: bool = False) -> dict[st
     for p in preds:
         groups[family(p.market)].append(p)
     out = {fam: summarize(fam, ps, closing) for fam, ps in groups.items()}
+    out[ALL] = summarize(ALL, [p for p in preds if p.is_pick_of_day], closing)
     _cache[v] = (time.time(), out)
     return out

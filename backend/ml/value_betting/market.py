@@ -7,6 +7,12 @@ esa suma da la probabilidad "justa" que la casa le asigna a cada resultado
 (método proporcional). Se toma la mediana entre casas para no depender de
 una sola que llegue tarde a un movimiento de línea.
 
+Fútbol usa el método de POTENCIA (1/cuota elevado a k, con k tal que sume 1): el
+proporcional infravalora a los favoritos. Medido el 26/12/2026 en 25,423 partidos,
+cuotas 1.50-2.00 del 1X2: real 54.2 %, proporcional 53.0 %, potencia 54.5 %; y en
+las cuotas guardadas (5,133 líneas): real 56.3 %, 55.4 % y 56.1 %. La NBA sigue con
+el proporcional: ahí no se ha medido.
+
 Es la vara contra la que se mide el modelo (ver MarketEvaluation): el modelo
 solo aporta algo si predice mejor que esta probabilidad.
 """
@@ -37,7 +43,24 @@ def complete_selection_set(market: str) -> frozenset[str] | None:
     return None
 
 
-def fair_probabilities(market: str, odds_by_bookmaker: dict[str, dict[str, float]]) -> tuple[dict[str, float], int]:
+def remove_margin(inverse: list[float], method: str = "proportional") -> list[float]:
+    """Reparte el margen: 1/cuota de todas las selecciones -> probabilidades que suman 1."""
+    total = sum(inverse)
+    if method == "power" and total > 1.0:
+        lo, hi = 1.0, 4.0
+        for _ in range(40):
+            k = (lo + hi) / 2
+            if sum(v ** k for v in inverse) > 1.0:
+                lo = k
+            else:
+                hi = k
+        inverse = [v ** hi for v in inverse]
+        total = sum(inverse)
+    return [v / total for v in inverse]
+
+
+def fair_probabilities(market: str, odds_by_bookmaker: dict[str, dict[str, float]],
+                       method: str = "proportional") -> tuple[dict[str, float], int]:
     """({selección: probabilidad sin margen}, nº de casas usadas).
 
     `odds_by_bookmaker`: {casa: {selección: cuota}}. Solo cuentan las casas que
@@ -56,8 +79,8 @@ def fair_probabilities(market: str, odds_by_bookmaker: dict[str, dict[str, float
         if not MIN_OVERROUND <= overround <= MAX_OVERROUND:
             continue
         used += 1
-        for s, v in inverse.items():
-            per_selection[s].append(v / overround)
+        for s, p in zip(inverse, remove_margin(list(inverse.values()), method)):
+            per_selection[s].append(p)
     if not used:
         return {}, 0
     medians = {s: statistics.median(v) for s, v in per_selection.items()}

@@ -7,15 +7,9 @@ ml/training/build_dataset.py (para que el modelo vea, en producción,
 features calculadas exactamente igual que en entrenamiento), pero aplicada
 sobre el histórico real hasta HOY en vez de sobre todo el dataset de golpe.
 
-*** LIMITACIÓN CONOCIDA ***
-Los equipos sincronizados desde API-Football (partidos del día) son filas
-nuevas en `teams`, sin relación con los equipos del histórico de
-FiveThirtyEight usado para entrenar (identidades de datos distintas, sin
-reconciliación de nombres todavía). Mientras no se acumule suficiente
-historial real vía `ml/ingestion/sync_fixtures.py` para esos equipos
-específicos, sus features de Elo/forma partirán de valores por defecto
-(neutros) — el modelo funcionará, pero sin señal predictiva real hasta que
-haya historial. Esto es esperado, no un bug.
+Dos fuentes para goles y ganador (ver `goal_inputs`): las 22 ligas con histórico
+completo usan ml/features/club_model.py; el resto, el modelo v1 sobre la BD, que
+tiene un hueco de resultados entre 2023 y septiembre de 2026.
 """
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -30,6 +24,7 @@ from sqlalchemy.orm import Session
 from app.models import Match, Odds
 from ml.features.count_stats import MODELS_DIR, CountStatModels, competition_country
 from ml.features.colombia import ColombiaCountModels, is_colombian, load_colombia_frame
+from ml.features.club_model import ClubModel
 from ml.features.count_stats_overlay import load_overlay_raw
 from ml.features.poisson_xg import extended_market_probabilities
 from ml.features.replay import FeatureReplayer, MatchRecord
@@ -59,19 +54,53 @@ class MatchContext:
     classifier: dict[str, float]  # {"HOME": p, "DRAW": p, "AWAY": p}
 
 
-def match_context(db: Session, match: Match, models: "TrainedModels") -> MatchContext:
+MIN_OUTCOME_PROBABILITY = 0.01   # la calibración isotónica de v1 llegaba a dar 0 % exacto
+
+
+def floor_probabilities(probs: tuple[float, float, float]) -> tuple[float, float, float]:
+    """Ningún resultado de un partido es imposible: mínimo 1 % y suma 1."""
+    clipped = [max(p, MIN_OUTCOME_PROBABILITY) for p in probs]
+    total = sum(clipped)
+    return tuple(p / total for p in clipped)
+
+
+@dataclass
+class GoalInputs:
+    probs: tuple[float, float, float]   # local, empate, visitante
+    lambda_home: float
+    lambda_away: float
+    home_history: int
+    away_history: int
+    elo_diff: float
+    n_historical_matches: int = 0
+    source: str = "v1"                  # "club" (histórico completo) | "v1" (BD)
+
+
+def goal_inputs(db: Session, match: Match, models: "TrainedModels") -> GoalInputs:
+    """1X2 y goles esperados: el modelo de clubes donde hay histórico completo
+    (ml/features/club_model.py) y, si no, el v1 sobre los partidos de la BD."""
+    club = models.club.predict(db, match) if models.club is not None else None
+    if club is not None:
+        return GoalInputs(floor_probabilities(club.probs), club.lambda_home, club.lambda_away,
+                          club.home_history, club.away_history, club.elo_diff, source="club")
     features = compute_pre_match_features(db, match)
     X = [[features[col] for col in FEATURE_COLUMNS]]
-
     proba = models.classifier.predict_proba(X)[0]
     idx = {label: i for i, label in enumerate(models.encoder.classes_)}
+    return GoalInputs(
+        floor_probabilities((float(proba[idx["H"]]), float(proba[idx["D"]]), float(proba[idx["A"]]))),
+        max(float(models.goals_home_model.predict(X)[0]), 0.05),
+        max(float(models.goals_away_model.predict(X)[0]), 0.05),
+        features["_home_history"], features["_away_history"], features["elo_diff"],
+        features.get("_n_historical_matches", 0))
 
+
+def match_context(db: Session, match: Match, models: "TrainedModels") -> MatchContext:
+    g = goal_inputs(db, match, models)
     return MatchContext(
-        lambda_home=max(float(models.goals_home_model.predict(X)[0]), 0.05),
-        lambda_away=max(float(models.goals_away_model.predict(X)[0]), 0.05),
-        home_history=features["_home_history"],
-        away_history=features["_away_history"],
-        classifier={"HOME": float(proba[idx["H"]]), "DRAW": float(proba[idx["D"]]), "AWAY": float(proba[idx["A"]])},
+        lambda_home=g.lambda_home, lambda_away=g.lambda_away,
+        home_history=g.home_history, away_history=g.away_history,
+        classifier=dict(zip(("HOME", "DRAW", "AWAY"), g.probs)),
     )
 
 
@@ -81,6 +110,9 @@ class TrainedModels:
         self.encoder = joblib.load(f"{model_dir}/label_encoder_{model_version}.joblib")
         self.goals_home_model = joblib.load(f"{model_dir}/goals_home_{model_version}.joblib")
         self.goals_away_model = joblib.load(f"{model_dir}/goals_away_{model_version}.joblib")
+        # Goles y ganador de las ligas con histórico completo; sin el archivo del
+        # modelo entrenado, `available` es False y todo sigue con el v1.
+        self.club: ClubModel | None = ClubModel()
         # Córners, tiros, tiros a puerta, tarjetas y faltas no se entrenan:
         # son tasas rodantes + Poisson + calibración sobre el CSV de
         # football-data.co.uk (ver ml/features/count_stats.py).
@@ -268,23 +300,13 @@ def _market_1x2(db: Session, match: Match) -> tuple[float | None, float | None]:
 def predict_match_probabilities(db: Session, match: Match, models: TrainedModels) -> dict[str, float]:
     """Devuelve probabilidades por mercado, con las claves que espera
     jobs/generate_daily_pick.py (ej. '1X2_HOME', 'OU_2.5_OVER', 'BTTS_YES')."""
-    features = compute_pre_match_features(db, match)
-    X = [[features[col] for col in FEATURE_COLUMNS]]
-
-    proba_1x2 = models.classifier.predict_proba(X)[0]
-    class_index = {label: i for i, label in enumerate(models.encoder.classes_)}
-    p_home = float(proba_1x2[class_index["H"]])
-    p_draw = float(proba_1x2[class_index["D"]])
-    p_away = float(proba_1x2[class_index["A"]])
-
-    goals_home_pred = max(float(models.goals_home_model.predict(X)[0]), 0.05)
-    goals_away_pred = max(float(models.goals_away_model.predict(X)[0]), 0.05)
+    goals = goal_inputs(db, match, models)
 
     # Coherencia matemática global: la matriz de goles se ajusta para que su 1X2
     # coincida exactamente con el del clasificador calibrado (bloques local/empate/visitante),
     # y de ella se derivan conjuntamente 1X2, Doble Oportunidad, Hándicap Asiático, Over/Under y Marcador Exacto.
     goals_market_probs = extended_market_probabilities(
-        goals_home_pred, goals_away_pred, classifier_1x2=(p_home, p_draw, p_away)
+        goals.lambda_home, goals.lambda_away, classifier_1x2=goals.probs
     )
 
     models.ensure_count_overlay(db)
@@ -310,10 +332,11 @@ def predict_match_probabilities(db: Session, match: Match, models: TrainedModels
         **goals_market_probs,
         **count_probs,
         "_diagnostics": {
-            "n_historical_matches": features.get("_n_historical_matches", 0),
-            "home_history": features["_home_history"],
-            "away_history": features["_away_history"],
-            "home_elo_diff": features["elo_diff"],
+            "n_historical_matches": goals.n_historical_matches,
+            "home_history": goals.home_history,
+            "away_history": goals.away_history,
+            "home_elo_diff": goals.elo_diff,
+            "goals_model": goals.source,
             "expected_corners": expected_totals["corners"],
             "expected_totals": expected_totals,
         },

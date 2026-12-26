@@ -81,7 +81,7 @@ def closing_fair(db: Session, match_ids: set[int]) -> dict[tuple[int, str, str],
         by_market[(o.match_id, o.market)].setdefault(o.bookmaker, {})[o.selection] = float(o.odds_value)
     out: dict[tuple[int, str, str], float] = {}
     for (mid, market), books in by_market.items():
-        fair, _ = fair_probabilities(market, books)
+        fair, _ = fair_probabilities(market, books, method="power")
         for sel, p in fair.items():
             out[(mid, market, sel)] = p
     return out

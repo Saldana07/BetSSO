@@ -23,15 +23,21 @@ class Settings(BaseSettings):
     # rechazaba la línea de córners con MÁS habilidad.
     min_historical_skill: float = 0.0
     model_version: str = "v1"
-    # Líneas de Europa elegidas por precio (a prueba / en seguimiento): contador
-    # propio, no suman a v1. Ver ml/value_betting/price_lines.py.
-    price_model_version: str = "precio-v1"
-    price_trial_picks_count: int = 3
-    # Picks mixtos (modelo + casa, muy probables): ver ml/value_betting/mixed_lines.py.
-    mixed_model_version: str = "mixto-v1"
+    # Picks de Europa: SOLO por precio (la casa del usuario paga más de lo justo
+    # según las demás). Ver ml/value_betting/price_lines.py. Cada versión tiene su
+    # contador; `*_previous` son reglas viejas: se muestran en su día y se cuentan aparte.
+    price_model_version: str = "precio-v2"
+    price_previous_versions: tuple[str, ...] = ("precio-v1",)
+    price_trial_picks_count: int = 8
+    price_min_ev: float = 0.01
+    price_min_references: int = 2          # otras casas con la línea completa
+    # Muy probables: 60 % o más según las demás casas y pagando al menos lo justo.
+    mixed_model_version: str = "mixto-v2"
+    mixed_previous_versions: tuple[str, ...] = ("mixto-v1",)
     mixed_picks_count: int = 4
-    # Goles, córners y faltas a prueba, sin ventaja comprobada: ver ml/value_betting/extra_lines.py.
-    extra_model_version: str = "extra-v1"
+    # Goles, córners y faltas a prueba, casi al precio justo: ver ml/value_betting/extra_lines.py.
+    extra_model_version: str = "extra-v2"
+    extra_previous_versions: tuple[str, ...] = ("extra-v1",)
     extra_per_family: int = 3
     # Fútbol colombiano: modelo, picks, evaluaciones y contadores propios
     # (apartado aparte en la app; no suma a los contadores de Europa).

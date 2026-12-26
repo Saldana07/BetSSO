@@ -1617,6 +1617,23 @@ candidatos"); los recomendados tienen su propio contador aparte.
   0.6134 vs 0.6140 actual (t = -1.6, ruido) pero log-loss peor (1.0423 vs
   1.0374); más de 2.5 idéntico. La casa: 1.0009 y 0.5986. Siguen los del 18/09.
 
+## Picks solo por precio y modelo de goles nuevo (26/12/2026)
+
+- **Europa elige por precio, no por el modelo** (`ml/value_betting/price_lines.py`,
+  `precio-v2`): Betano/Bwin pagan más de 1 % sobre lo justo según la mediana de
+  2+ casas más, en cualquier mercado; un pick por partido. En las cuotas
+  guardadas (883 partidos): 129 picks, 65.9 % (lo justo, 60.4 %), +13.5 % (t 1.9),
+  CLV cerca de +3 %. La regla se eligió con esos datos: vale lo que diga su contador nuevo.
+- **Margen por potencia** en fútbol (`market.py`): el proporcional infravaloraba
+  a los favoritos (real 54.2 %, proporcional 53.0 %, potencia 54.5 %).
+- **"Muy probables"** ya no usa el modelo: 60 % o más según las demás casas y
+  pagando lo justo. "Modelo y casa de acuerdo" perdió en 2021-2026 con cuotas reales.
+- **Goles y ganador** de las 22 ligas con histórico: `ml/features/club_model.py`,
+  se reentrena con `python -m ml.training.train_club_goals`. Contra la casa, el
+  1X2 pasa de +0.043 a +0.007 de log-loss: casi la empata, no le gana.
+- **Descartado:** reentrenar córners, tarjetas y tiros a puerta: con cuotas reales
+  los modelos nuevos salieron peores que los actuales.
+
 ## Pendiente (próximos pasos)
 
 - **Backtest contra cuotas reales.** `Matches.csv` trae cuotas históricas de

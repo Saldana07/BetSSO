@@ -52,9 +52,9 @@ def reference_probabilities(market: str, by_bookmaker: dict[str, dict[str, float
     `exclude` (la que paga el pick: nunca se compara una casa consigo misma)."""
     if market == "DOUBLE_CHANCE":
         onextwo = {b: s for b, s in _by_bookmaker(odds_for_market("1X2")).items() if b != exclude}
-        fair, _ = fair_probabilities("1X2", onextwo)
+        fair, _ = fair_probabilities("1X2", onextwo, method="power")
         return {sel: sum(fair[p] for p in parts) for sel, parts in DOUBLE_CHANCE_FROM_1X2.items()} if fair else {}
-    fair, _ = fair_probabilities(market, {b: s for b, s in by_bookmaker.items() if b != exclude})
+    fair, _ = fair_probabilities(market, {b: s for b, s in by_bookmaker.items() if b != exclude}, method="power")
     return fair
 
 
@@ -100,7 +100,7 @@ def evaluate_match(
         evidence = evidence_for_market(market)
 
         by_bookmaker = _by_bookmaker(odds_rows)
-        fair, n_bookmakers = fair_probabilities(market, by_bookmaker)
+        fair, n_bookmakers = fair_probabilities(market, by_bookmaker, method="power")
 
         # Mejor cuota por selección entre las casas donde se puede apostar: es
         # la cuota que el usuario conseguiría. `predictions` y las evaluaciones

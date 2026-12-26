@@ -8,6 +8,7 @@ import pytest
 from app.core.config import Settings
 from app.models import Odds
 from jobs.market_evaluation import evaluate_match
+from ml.value_betting.market import remove_margin
 from ml.value_betting.blend import blended_probability, estimate, live_weights
 from ml.value_betting.confidence import SkillEvidence
 from ml.value_betting.model_vs_market import EvaluationRow
@@ -113,8 +114,8 @@ def test_doble_oportunidad_se_mide_con_el_1x2():
     probs = {"DOUBLE_CHANCE_1X": 0.66, "DOUBLE_CHANCE_X2": 0.60, "DOUBLE_CHANCE_12": 0.74}
     res = _evaluate(odds, probs, ["DOUBLE_CHANCE"], 0.0, require_validation=False)
     pick = next(c for c in res.candidates if c.selection == "1X")
-    inv = {"H": 1 / 2.5, "D": 1 / 3.4, "A": 1 / 3.0}
-    fair_1x = (inv["H"] + inv["D"]) / sum(inv.values())
+    h, d, _ = remove_margin([1 / 2.5, 1 / 3.4, 1 / 3.0], "power")
+    fair_1x = h + d
     assert pick.model_probability == pytest.approx(fair_1x)
 
 

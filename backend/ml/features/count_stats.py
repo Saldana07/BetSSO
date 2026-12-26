@@ -58,7 +58,7 @@ ARCHIVE_DIR = Path(__file__).resolve().parents[2] / "data" / "raw" / "football_d
 # Columnas de football-data -> nombres del CSV del espejo. Las cuotas del
 # espejo son las de Bet365 (verificado: OddHome == B365H en el 100% de los casos).
 ARCHIVE_COLUMNS = {
-    "HomeTeam": "HomeTeam", "AwayTeam": "AwayTeam",
+    "HomeTeam": "HomeTeam", "AwayTeam": "AwayTeam", "FTHG": "FTHome", "FTAG": "FTAway",
     "HS": "HomeShots", "AS": "AwayShots", "HST": "HomeTarget", "AST": "AwayTarget",
     "HF": "HomeFouls", "AF": "AwayFouls", "HC": "HomeCorners", "AC": "AwayCorners",
     "HY": "HomeYellow", "AY": "AwayYellow", "HR": "HomeRed", "AR": "AwayRed",
@@ -417,7 +417,7 @@ def _load_raw() -> pd.DataFrame:
 
 @lru_cache(maxsize=1)
 def _load_raw_cached(signature: tuple) -> pd.DataFrame:
-    cols = {"Division", "MatchDate", "HomeTeam", "AwayTeam", "OddHome", "OddDraw", "OddAway"}
+    cols = {"Division", "MatchDate", "HomeTeam", "AwayTeam", "FTHome", "FTAway", "OddHome", "OddDraw", "OddAway"}
     for s in ALL_SPECS:
         cols.update((s.home_col, s.away_col))
         for h, a, _ in s.extra_cols:

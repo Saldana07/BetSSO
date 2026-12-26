@@ -32,9 +32,8 @@ from ml.features.count_stats import ALL_SPECS
 from ml.value_betting.blend import LiveWeights, load_live_weights
 from ml.value_betting.confidence import MIN_BACKTEST_BETS, SkillEvidence
 from ml.value_betting.extra_lines import choose as choose_extra, extra_lines
-from ml.value_betting.mixed_lines import mixed_lines
 from ml.value_betting.picks import merge_with_issued
-from ml.value_betting.price_lines import TRIAL_FAMILIES, price_check, price_lines, trial_open
+from ml.value_betting.price_lines import PRICE_FAMILIES, price_check, price_lines, priced_lines, probable_line, trial_open
 from ml.value_betting.real_odds_check import family
 
 settings = get_settings()
@@ -73,7 +72,7 @@ def value_bet_evidence(rows: list[tuple[bool, float, float]], s=None) -> SkillEv
 
 def _skill_evidence(db: Session, market: str, model_version: str | None = None) -> SkillEvidence:
     """Evidencia de habilidad del modelo en este mercado.
-    Europa, antes que nada: el resultado de las líneas elegidas por precio.
+    Europa no usa el modelo para elegir picks (ml/value_betting/price_lines.py).
     0. Con cuotas reales por FAMILIA (todas las líneas juntas, ver
        ml/value_betting/real_odds_check.py): con MIN_BACKTEST_BETS apuestas de
        valor manda eso; con menos, si ya sale claramente en contra (t <= -2),
@@ -86,15 +85,8 @@ def _skill_evidence(db: Session, market: str, model_version: str | None = None) 
     ver = model_version or settings.model_version
     from ml.value_betting.real_odds_check import MIN_FOR_VALIDATION, check
     if ver == settings.model_version:
-        # Europa: manda lo que de verdad se apuesta (líneas elegidas por precio,
-        # ml/value_betting/price_lines.py), no lo que habría elegido el modelo.
-        price = price_check(db, settings).get(family(market))
-        if price is not None and (price.n >= MIN_FOR_VALIDATION or price.verdict == "EN_CONTRA"):
-            accuracy, implied = round(price.accuracy, 4), round(price.implied, 4)
-            if price.verdict == "EN_CONTRA":     # el cierre dice que no, aunque el resultado vaya bien
-                accuracy = min(accuracy, round(implied - 0.0001, 4))
-            return SkillEvidence(accuracy=accuracy, base_accuracy=implied, n_bets=price.n, is_simulated=False)
-        if family(market) in TRIAL_FAMILIES:     # a prueba: no sale por la vía normal
+        # Los picks de Europa salen solo por precio: por la vía del modelo, ninguno.
+        if family(market) in PRICE_FAMILIES or market == "DOUBLE_CHANCE":
             return SkillEvidence(None, None, None, is_simulated=False)
     fam = check(db, ver, settings).get(family(market))
     if fam is not None and fam.n >= MIN_FOR_VALIDATION:
@@ -289,6 +281,14 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             print(f"{label}: {describe_weights(weights[v])}")
 
         for match in matches:
+            colombian = is_colombian(match)
+            if not colombian:     # la regla de precio no usa el modelo: vale aunque falte historial
+                lines = priced_lines(match, lambda market, match_id=match.id: _latest_odds(db, match_id, market), settings)
+                now = datetime.now(timezone.utc)
+                by_price += price_lines(lines, settings, now)
+                if (likely := probable_line(lines, settings, now)) is not None:
+                    mixed.append(likely)
+                extra += extra_lines(lines, settings, now)
             probabilities = model_probabilities_fn(match)
 
             # Guarda de suficiencia de datos: sin historial propio de AMBOS
@@ -304,7 +304,6 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             # Todos los mercados con cuota quedan guardados como evaluación
             # (para medir el modelo contra la casa); los que pasan el filtro
             # estricto son candidatos a pick. Ver jobs/market_evaluation.py.
-            colombian = is_colombian(match)
             version = settings.colombia_model_version if colombian else settings.model_version
             result = evaluate_match(
                 match, probabilities, MARKETS,
@@ -320,11 +319,6 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             )
             db.add_all(result.evaluations)
             n_evaluations += len(result.evaluations)
-            if not colombian:
-                mixed += mixed_lines(result.evaluations, settings, datetime.now(timezone.utc))
-                extra += extra_lines(result.evaluations, settings, datetime.now(timezone.utc))
-                by_price += price_lines(match, MARKETS, lambda market, match_id=match.id: _latest_odds(db, match_id, market),
-                                        settings, datetime.now(timezone.utc))
             (colombia_candidates if colombian else candidates).extend(result.candidates)
 
         for label, pool, n, version in (
@@ -345,8 +339,8 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
             for i, p in enumerate(top_picks, 1):
                 print(f"  {i}. match={p.match_id} {p.market}/{p.selection} odds={p.bookmaker_odds} EV={p.expected_value:.3f}")
 
-        # Líneas por precio: tarjetas a prueba (contador propio) y las demás solo
-        # en seguimiento. Una por partido y familia; lo emitido se mantiene.
+        # Líneas por precio, un pick por partido; las demás familias del partido se
+        # guardan para medirlas. Lo emitido se mantiene.
         kept = [p for p in issued if p.model_version == settings.price_model_version]
         taken = {(p.match_id, family(p.market)) for p in kept}
         by_price = [p for p in by_price if (p.match_id, family(p.market)) not in taken]
@@ -360,7 +354,7 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
         for p in top:
             print(f"  a prueba: match={p.match_id} {p.market}/{p.selection} odds={p.bookmaker_odds} EV={p.expected_value:.3f}")
 
-        # Mixtos: modelo y casa lo ven muy probable. Solo en partidos sin otro pick.
+        # Muy probables que pagan lo justo. Solo en partidos sin otro pick.
         kept_mixed = [p for p in issued if p.model_version == settings.mixed_model_version]
         busy = {p.match_id for p in [*issued, *candidates, *by_price] if p.is_pick_of_day}
         pool = sorted((p for p in mixed if p.match_id not in busy), key=lambda p: -float(p.model_probability))
@@ -368,13 +362,14 @@ def run(model_probabilities_fn, day: date | None = None, scope: str | None = Non
         for p in chosen:
             p.is_pick_of_day = True
         db.add_all(chosen)
-        print(f"Europa, muy probables (modelo + casa): {len(kept_mixed)} ya emitidas y {len(chosen)} nuevas de {len(mixed)}.")
+        print(f"Europa, muy probables al precio justo: {len(kept_mixed)} ya emitidas y {len(chosen)} nuevas de {len(mixed)}.")
         for p in chosen:
             print(f"  match={p.match_id} {p.market}/{p.selection} odds={p.bookmaker_odds} p={float(p.model_probability):.3f}")
 
         # Goles, córners y faltas a prueba (sin ventaja comprobada): sección y contador propios.
         kept_extra = [p for p in issued if p.model_version == settings.extra_model_version]
-        chosen = choose_extra(extra, kept_extra, settings.extra_per_family)
+        busy |= {p.match_id for p in chosen}
+        chosen = choose_extra([p for p in extra if p.match_id not in busy], kept_extra, settings.extra_per_family)
         for p in chosen:
             p.is_pick_of_day = True
         db.add_all(chosen)

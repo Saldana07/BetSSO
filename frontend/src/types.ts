@@ -31,7 +31,7 @@ export interface PickOfTheDay {
   min_odds: number | null
   /** Elegido por precio y a prueba (tarjetas): apuesta chica y contador aparte. */
   trial?: boolean
-  /** Modelo y casa lo ven muy probable, aunque no pague de más. */
+  /** 60 % o más según las demás casas, pagando lo justo. */
   probable?: boolean
   /** Líneas de jugadores de la NBA: a quién se refiere el pick. */
   player?: string | null
@@ -595,6 +595,8 @@ export interface PriceTrialResponse {
   following_today: number
   followed_settled: number
   mixed: { label: string; n: number; won: number; roi: number | null }[]
+  /** Reglas retiradas: su resultado no se borra. */
+  previous: { label: string; n: number; won: number; roi: number | null }[]
   counter: { n: number; won: number; roi: number | null; n_clv: number; clv: number | null }
 }
 

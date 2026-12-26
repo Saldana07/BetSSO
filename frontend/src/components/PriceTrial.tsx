@@ -11,7 +11,24 @@ const STATUS: Record<PriceTrialResponse['status'], string> = {
   COMPLETA: 'prueba completa',
 }
 
-/** Contador de las tarjetas a prueba (los picks salen con los demás). */
+type Count = PriceTrialResponse['mixed'][number]
+
+function CountLine({ m }: { m: Count }) {
+  return (
+    <p className="m-0 text-sm text-muted">
+      {m.label}: <span className="font-mono text-fg-2">{m.n}</span> jugadas
+      {m.n > 0 && (
+        <>
+          {' '}
+          · ganadas <span className="font-mono text-fg-2">{m.won}</span> ({((m.won / m.n) * 100).toFixed(0)} %) · resultado{' '}
+          <span className={`font-mono ${tone(m.roi)}`}>{m.roi == null ? '—' : signedPct(m.roi)}</span>
+        </>
+      )}
+    </p>
+  )
+}
+
+/** Contador de los picks por precio (los picks salen arriba). */
 export function PriceTrial({ day, when, refreshKey }: { day: string; when: string; refreshKey: number }) {
   const [data, setData] = useState<PriceTrialResponse | null>(null)
 
@@ -28,10 +45,10 @@ export function PriceTrial({ day, when, refreshKey }: { day: string; when: strin
   if (!data) return null
   const c = data.counter
   return (
-    <section aria-label="Tarjetas a prueba" className="flex flex-col gap-3 rounded-3xl border border-warn/40 bg-ink-900 p-5 sm:p-6">
+    <section aria-label="Picks por precio" className="flex flex-col gap-3 rounded-3xl border border-warn/40 bg-ink-900 p-5 sm:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="m-0 text-base font-bold text-fg">
-          Tarjetas por precio <span className="text-sm font-semibold text-warn">· {STATUS[data.status]}</span>
+          Picks por precio <span className="text-sm font-semibold text-warn">· {STATUS[data.status]}</span>
         </h2>
         <span className="font-mono text-xs text-muted">
           {data.measured}/{data.goal} medidas
@@ -54,26 +71,27 @@ export function PriceTrial({ day, when, refreshKey }: { day: string; when: strin
         {(data.following_today > 0 || data.followed_settled > 0) && (
           <>
             {' '}
-            En seguimiento sin apostar (córners y otros): {data.following_today} para {when}, {data.followed_settled} ya medidas.
+            En seguimiento sin apostar: {data.following_today} para {when}, {data.followed_settled} ya medidas.
           </>
         )}
       </p>
       {data.mixed.map((m) => (
-        <p key={m.label} className="m-0 text-sm text-muted">
-          Muy probables (modelo + casa), cuota {m.label}: <span className="font-mono text-fg-2">{m.n}</span> jugadas
-          {m.n > 0 && (
-            <>
-              {' '}
-              · ganadas <span className="font-mono text-fg-2">{m.won}</span> ({((m.won / m.n) * 100).toFixed(0)} %) · resultado{' '}
-              <span className={`font-mono ${tone(m.roi)}`}>{m.roi == null ? '—' : signedPct(m.roi)}</span>
-            </>
-          )}
-        </p>
+        <CountLine key={m.label} m={m} />
       ))}
       <p className="m-0 text-xs text-muted">
-        Las tarjetas a prueba salen arriba, entre los picks del día, con su etiqueta. Aquí va su contador, aparte del de los picks. Si desde 50
+        Regla desde el 26/12: tu casa paga más de lo justo según al menos otras dos casas, en cualquier mercado, un pick por partido. Si desde 50
         va claramente perdiendo, se detiene sola.
       </p>
+      {data.previous.length > 0 && (
+        <details className="text-sm text-muted">
+          <summary className="cursor-pointer text-fg-2">Resultado de las reglas anteriores</summary>
+          <div className="mt-2 flex flex-col gap-1.5">
+            {data.previous.map((m) => (
+              <CountLine key={m.label} m={m} />
+            ))}
+          </div>
+        </details>
+      )}
     </section>
   )
 }

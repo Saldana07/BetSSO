@@ -100,8 +100,8 @@ export function ExtraTrial({ day, when, refreshKey, onOpen }: { day: string; whe
         )
       })}
       <p className="m-0 text-xs text-muted">
-        La más probable de cada partido según modelo y casa, entre 1.50 y 2.00. Medido desde septiembre, ni goles ni córners le ganaron a la
-        casa; por eso no van con los picks y la apuesta es la mínima. Las faltas casi no salen: la API dejó de traerlas en la mayoría de partidos.
+        La línea mejor pagada de cada partido, entre 1.50 y 2.00, cuando queda muy cerca del precio justo de las demás casas. No tiene ventaja
+        comprobada: por eso la apuesta es la mínima. Las faltas casi no salen: la API dejó de traerlas en la mayoría de partidos.
       </p>
     </section>
   )

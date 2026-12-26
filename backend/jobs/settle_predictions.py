@@ -146,7 +146,8 @@ def settle(db: Session) -> dict:
         select(Prediction)
         .join(Match, Prediction.match_id == Match.id)
         .where(Prediction.closing_odds.is_(None), Match.status == "FINISHED",
-               or_(and_(Prediction.is_pick_of_day.is_(True), Prediction.model_version != settings.extra_model_version),
+               or_(and_(Prediction.is_pick_of_day.is_(True), 
+                        Prediction.model_version.not_in((settings.extra_model_version, *settings.extra_previous_versions))),
                    Prediction.model_version == settings.price_model_version),
                Match.kickoff_utc > now - CLOSING_WINDOW)
     ).scalars().all()

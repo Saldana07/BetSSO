@@ -245,7 +245,7 @@ function App() {
   const pickGroups: { title: string | null; note: string; tone: string; picks: PickOfTheDay[] }[] = probable.length
     ? [
         { title: 'Con ventaja', note: 'la cuota paga más de lo justo', tone: 'text-lime', picks: allPicks.filter((p) => !p.probable) },
-        { title: 'Muy probables', note: 'modelo y casa de acuerdo; aciertan seguido, no siempre hay ventaja', tone: 'text-sky', picks: probable },
+        { title: 'Muy probables', note: '60 % o más según las demás casas, pagando lo justo', tone: 'text-sky', picks: probable },
       ].filter((g) => g.picks.length > 0)
     : [{ title: null, note: '', tone: '', picks: allPicks }]
 
